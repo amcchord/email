@@ -129,12 +129,14 @@ def _single_activity_states(base: dict) -> dict:
     washer = {"operation": "cycle", "lastNotification": None, "powerOn": True,
               "cycles": 999, "energyMonth": 999000}
     cycle = [{"s": "running", "t": now - 3000}, {"s": "rinsing", "t": now - 1200}]
+    # The finished cards only show for a while after the cycle, so they need this clock.
+    done = {"fetchedAt": "2026-05-05T22:00:00+00:00"}
     done_at = "2026-05-05T21:30:00+00:00"
     return {
         "feature_washer": only(washer={
             **washer, "status": "rinsing", "remaining": "2026-05-05T23:59:00+00:00", "cycle": cycle,
         }),
-        "feature_washer_done": only(washer={
+        "feature_washer_done": only(**done, washer={
             **washer, "status": "power_off", "remaining": None, "powerOn": False,
             "lastNotification": {"type": "washing_is_complete", "at": done_at},
         }),
@@ -142,7 +144,7 @@ def _single_activity_states(base: dict) -> dict:
             "status": "wrinkle_care", "operation": "cycle", "lastNotification": None,
             "powerOn": True, "remaining": "2026-05-05T23:59:00+00:00", "cycle": cycle,
         }),
-        "feature_dryer_done": only(dryer={
+        "feature_dryer_done": only(**done, dryer={
             "status": "end", "operation": "cycle", "powerOn": True, "remaining": None,
             "lastNotification": {"type": "drying_is_complete", "at": done_at},
         }),

@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import io
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
+from backend.models.calendar import CalendarEvent
 from backend.models.terminal import TerminalSettings
 from backend.services.eink import day_client as dc
 from backend.services.eink.pillow import dayahead_editorial as de
@@ -68,7 +71,8 @@ def test_condition_to_code():
     assert dc._condition_to_code("clear-night") == "clear"
     assert dc._condition_to_code("rainy") == "rain"
     assert dc._condition_to_code("pouring") == "rain"
-    assert dc._condition_to_code("snowy") == "rain"
+    assert dc._condition_to_code("snowy") == "snow"
+    assert dc._condition_to_code("snowy-rainy") == "sleet"
     assert dc._condition_to_code(None) == "cloudy"
     assert dc._condition_to_code("totally-made-up") == "cloudy"
 
@@ -92,6 +96,142 @@ def test_compact_age():
     assert dc._compact_age(datetime(2026, 6, 5, 11, 59, 40, tzinfo=timezone.utc), now) == "now"
     assert dc._compact_age(datetime(2026, 6, 5, 7, 0, 0, tzinfo=timezone.utc), now) == "5h"
     assert dc._compact_age(datetime(2026, 6, 3, 12, 0, 0, tzinfo=timezone.utc), now) == "2d"
+
+
+# ── Events ─────────────────────────────────────────────────────────────
+
+NY = ZoneInfo("America/New_York")
+NOON = datetime(2026, 12, 28, 12, tzinfo=NY)
+
+
+def _at(day, hour, minute=0):
+    return datetime(2026, 12, day, hour, minute, tzinfo=NY).astimezone(timezone.utc)
+
+
+def _row(title, start, end, *, answer=None, **kw):
+    all_day = isinstance(start, str)
+    fields = {
+        "summary": title, "location": "", "hangout_link": None, "organizer_self": False,
+        "attendees": [{"self": True, "response_status": answer}] if answer else [],
+        "is_all_day": all_day, "status": "confirmed",
+        "start_time": None if all_day else start, "end_time": None if all_day else end,
+        "start_date": start if all_day else None, "end_date": end if all_day else None,
+    }
+    return CalendarEvent(**{**fields, **kw})
+
+
+class _Db:
+    """Returns the given rows for any query; the query itself is tested on PostgreSQL."""
+
+    def __init__(self, *rows):
+        self.rows = rows
+
+    async def execute(self, _statement):
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: list(self.rows)))
+
+
+@pytest.mark.asyncio
+async def test_events_skip_declined_invitations_and_second_copies():
+    events = await dc._build_events(_Db(
+        _row("Board call", _at(28, 14), _at(28, 15), answer="accepted"),
+        _row("Board call ", _at(28, 14), _at(28, 15), answer="needsAction"),
+        _row("Board call", _at(28, 16), _at(28, 17)),
+        _row("Skipped", _at(28, 13), _at(28, 14), answer="declined"),
+        _row("Holiday", "2026-12-28", "2026-12-29"),
+        _row("Holiday", "2026-12-28", "2026-12-29"),
+    ), [1], NY, NOON)
+    assert [(e["title"], e["startMin"]) for e in events] == [
+        ("Board call", M(14)), ("Board call", M(16)), ("Holiday", 0)]
+
+
+@pytest.mark.asyncio
+async def test_event_past_midnight_stays_on_both_days():
+    party = _row("Party", _at(28, 22), _at(29, 1))
+
+    async def hero(now):
+        events = await dc._build_events(_Db(party), [1], NY, now)
+        prep = de._prep({"nowMin": dc._minutes(now), "events": events})
+        e = prep["hero"]
+        return prep["hero_kind"], e and (e["startLabel"], e["startMer"], e["dur"])
+
+    assert await hero(NOON) == ("next", ("10", "PM", "3h"))
+    assert await hero(NOON.replace(hour=23)) == ("now", ("10", "PM", "3h"))
+    assert await hero(NOON.replace(day=29, hour=0)) == ("now", ("10", "PM", "3h"))
+    assert await hero(NOON.replace(day=29, hour=1)) == ("calm", None)
+
+
+@pytest.mark.asyncio
+async def test_event_of_a_day_or_longer_joins_the_all_day_band():
+    events = await dc._build_events(_Db(
+        _row("Ski trip", _at(27, 17), _at(30, 9)),
+        _row("Dentist", _at(28, 14), _at(28, 15)),
+    ), [1], NY, NOON)
+    prep = de._prep({"nowMin": M(12), "events": events})
+    assert [e["title"] for e in prep["allday"]] == ["Ski trip"]
+    assert prep["hero"]["title"] == "Dentist"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("rows", "first"), [
+    ([_row("Party", _at(28, 22), _at(29, 1)),
+      _row("Skipped", _at(29, 8), _at(29, 9), answer="declined"),
+      _row("Dentist", _at(29, 9, 30), _at(29, 10))], ("9:30", "Dentist")),
+    ([_row("Office closed", "2026-12-29", "2026-12-30")], ("All day", "Office closed")),
+    ([], None),
+], ids=["first to start", "only all-day", "nothing"])
+async def test_tomorrow_is_the_first_event_to_start_that_day(rows, first):
+    found = await dc._build_tomorrow_first(_Db(*rows), [1], NY, NOON)
+    assert (found and (found["start"], found["title"])) == first
+
+
+# ── Weather and house ──────────────────────────────────────────────────
+
+
+def test_outdoor_temperature_falls_back_the_same_way_everywhere():
+    ha = {"temps": {"outdoor": None, "first": 68}, "weather": {"temperature": 48.6}}
+    assert dc._build_weather(ha, NY)["now"]["temp"] == 49
+    assert dc._build_house(ha)["temps"]["outdoor"] == 49
+    ha["temps"]["outdoor"] = 47.2
+    assert dc._build_house(ha)["temps"]["outdoor"] == 47
+
+
+def test_sky_follows_the_sun_when_its_times_are_known():
+    weather = dc._build_weather({"sun": {
+        "nextRising": "2026-12-29T12:13:38+00:00", "nextSetting": "2026-12-29T21:19:41+00:00",
+    }}, NY)
+    assert (weather["sunriseMin"], weather["sunsetMin"]) == (M(7, 13), M(16, 19))
+
+    def period(hour, w=weather):
+        return de._day_period({"nowMin": M(hour), "weather": w})
+
+    assert [period(h) for h in (6, 7, 9, 12, 15, 16, 17, 18)] == [
+        "night", "dawn", "morning", "midday", "afternoon", "dusk", "dusk", "night"]
+    assert period(17, {}) == "afternoon"  # no sun times: the clock alone
+    june = {"sunriseMin": M(5, 7), "sunsetMin": M(20, 24)}
+    assert [period(h, june) for h in (6, 18, 20, 22)] == ["dawn", "afternoon", "dusk", "night"]
+
+
+def test_calm_headline_names_the_part_of_day():
+    winter = {"sunriseMin": M(7, 13), "sunsetMin": M(16, 19)}
+
+    def word(hour, w=winter):
+        return de._period_word({"nowMin": M(hour), "weather": w})
+
+    assert [word(h) for h in (4, 8, 12, 17, 22)] == [
+        "morning", "morning", "afternoon", "evening", "evening"]
+    assert [word(h, {}) for h in (4, 12, 17, 18)] == [
+        "morning", "afternoon", "afternoon", "evening"]
+
+
+@pytest.mark.parametrize("size", [34, 39, 68])
+def test_each_weather_code_draws_its_own_glyph(size):
+    glyphs = set()
+    for code in ("sunny", "partly", "cloudy", "rain", "snow", "sleet"):
+        img = Image.new("RGB", (size * 2, size * 2), "white")
+        de.draw_weather_glyph(ImageDraw.Draw(img), size, size, size, code,
+                              color=(0, 0, 0), bg=(255, 255, 255), stroke=2)
+        glyphs.add(img.tobytes())
+    assert len(glyphs) == 6
 
 
 # ── renderer label + hero helpers ──────────────────────────────────────

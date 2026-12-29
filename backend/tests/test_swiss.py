@@ -287,7 +287,11 @@ def test_rail_shows_the_two_rooms_and_garage_only_inverts_when_open(monkeypatch)
     render(shape())
     joined = "\n".join(spy.drawn)
     assert "Primary Suite" in joined and "Nursery" in joined
-    assert "Windows shut" in joined and "Garage closed" in joined
+    # This house has no window sensors, so the strip says nothing about windows.
+    assert "indow" not in joined and "Garage closed" in joined
+    spy.drawn.clear()
+    render(shape(openWindows=[]))
+    assert any("Windows shut" in text and "Garage closed" in text for text in spy.drawn)
     spy.drawn.clear()
     render(shape(garage={"state": "open"}))
     assert "Garage open" in spy.drawn

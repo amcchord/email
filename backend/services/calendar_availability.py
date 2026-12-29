@@ -165,11 +165,8 @@ def _request_zone_and_now(
     return zone, now_utc
 
 
-def _event_is_nonblocking(event: CalendarEvent) -> bool:
-    if str(event.status or "").casefold() == "cancelled":
-        return True
-    if str(event.transparency or "").casefold() == "transparent":
-        return True
+def event_declined(event: CalendarEvent) -> bool:
+    """Whether the calendar's owner turned this invitation down."""
     attendees = event.attendees if isinstance(event.attendees, list) else []
     return any(
         isinstance(attendee, dict)
@@ -177,6 +174,14 @@ def _event_is_nonblocking(event: CalendarEvent) -> bool:
         and str(attendee.get("response_status") or "").casefold() == "declined"
         for attendee in attendees
     )
+
+
+def _event_is_nonblocking(event: CalendarEvent) -> bool:
+    if str(event.status or "").casefold() == "cancelled":
+        return True
+    if str(event.transparency or "").casefold() == "transparent":
+        return True
+    return event_declined(event)
 
 
 def _event_interval(

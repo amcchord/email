@@ -25,7 +25,7 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from sqlalchemy import and_, or_, select
 
@@ -34,10 +34,12 @@ from backend.database import async_session
 from backend.models.account import GoogleAccount
 from backend.models.calendar import CalendarEvent
 from backend.models.terminal import TerminalSettings
+from backend.services.calendar_availability import event_declined
 from backend.services.eink.ha_client import empty_ha_shape, fetch_and_shape
 from backend.services.eink.pillow.helpers import (
     fmt_clock,
     forecast_day_date,
+    parse_iso,
     resolve_zone,
 )
 from backend.services.mail_queues import (
@@ -60,6 +62,9 @@ def _bucketed_now(now_utc: Optional[datetime] = None, *, bucket_sec: int = 3600)
     bucket = max(bucket_sec, 1)
     floored = (int(now.timestamp()) // bucket) * bucket
     return datetime.fromtimestamp(floored, tz=timezone.utc)
+
+
+_DAY_MIN = 24 * 60
 
 
 def _hhmm(dt: datetime) -> str:
@@ -96,8 +101,8 @@ def _compact_age(dt: Optional[datetime], now: datetime) -> str:
 
 # ── Weather condition mapping ──────────────────────────────────────────
 
-# Map Home Assistant `weather.*` condition strings -> the 5 glyph codes the
-# Editorial design draws (sunny / clear / partly / cloudy / rain).
+# Map Home Assistant `weather.*` condition strings -> the glyph codes the
+# Editorial design draws (sunny / clear / partly / cloudy / rain / snow / sleet).
 _CONDITION_CODE = {
     "sunny": "sunny",
     "clear": "clear",
@@ -117,8 +122,8 @@ _CONDITION_CODE = {
     "lightning": "rain",
     "lightning-rainy": "rain",
     "hail": "rain",
-    "snowy": "rain",
-    "snowy-rainy": "rain",
+    "snowy": "snow",
+    "snowy-rainy": "sleet",
     "exceptional": "cloudy",
 }
 
@@ -194,25 +199,66 @@ def _empty_events() -> list[dict]:
     return []
 
 
-async def _build_events(db, account_ids: list[int], zone, now_local: datetime) -> list[dict]:
-    """Today's events (in `zone`), mapped to the renderer's event dicts."""
+def _wall_minutes(dt: datetime, midnight: datetime) -> int:
+    """Wall-clock minutes from today's midnight: negative yesterday, past 1440 tomorrow."""
+    return (dt.date() - midnight.date()).days * _DAY_MIN + _minutes(dt)
+
+
+def _attending(rows: Iterable[CalendarEvent]) -> list[CalendarEvent]:
+    """Drop declined invitations, and the second copy of an event two calendars both hold."""
+    seen: set[tuple] = set()
+    out: list[CalendarEvent] = []
+    for e in rows:
+        key = ((e.summary or "").strip().casefold(),
+               e.start_time, e.end_time, e.start_date, e.end_date)
+        if event_declined(e) or key in seen:
+            continue
+        seen.add(key)
+        out.append(e)
+    return out
+
+
+def _event_dict(e: CalendarEvent, zone, midnight: datetime) -> Optional[dict]:
+    """One calendar row as the renderer's event dict, or None if it has no times."""
+    loc = (e.location or "").strip()
+    n_att = _attendee_count(e.attendees)
+    out = {
+        "title": (e.summary or "").strip() or "(no title)", "loc": loc, "people": n_att,
+        "kind": _classify_event(e.summary or "", loc, n_att, bool(e.hangout_link),
+                                bool(e.organizer_self), bool(e.is_all_day)),
+    }
+    if not e.is_all_day and (e.start_time is None or e.end_time is None):
+        return None
+    # Like Google Calendar, show a timed event of a day or longer with the all-day ones,
+    # so a trip doesn't stay "happening now" over everything else.
+    if e.is_all_day or e.end_time - e.start_time >= timedelta(days=1):
+        return {**out, "start": "00:00", "end": "23:59",
+                "startMin": 0, "endMin": _DAY_MIN, "allDay": True}
+    s_local, en_local = e.start_time.astimezone(zone), e.end_time.astimezone(zone)
+    return {**out, "start": _hhmm(s_local), "end": _hhmm(en_local),
+            "startMin": _wall_minutes(s_local, midnight),
+            "endMin": _wall_minutes(en_local, midnight), "allDay": False}
+
+
+async def _events_on(db, account_ids: list[int], midnight: datetime) -> list[CalendarEvent]:
+    """The events we're attending on the local day starting at `midnight`, timed first."""
     if not account_ids:
         return []
-    start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    end_local = start_local + timedelta(days=1) - timedelta(microseconds=1)
-    start_utc = start_local.astimezone(timezone.utc)
-    end_utc = end_local.astimezone(timezone.utc)
-    today_str = start_local.strftime("%Y-%m-%d")
+    start_utc = midnight.astimezone(timezone.utc)
+    end_utc = (midnight + timedelta(days=1)).astimezone(timezone.utc)
+    day_str = midnight.strftime("%Y-%m-%d")
 
     timed = and_(
         CalendarEvent.is_all_day == False,
-        CalendarEvent.start_time <= end_utc,
-        CalendarEvent.end_time >= start_utc,
+        CalendarEvent.start_time < end_utc,
+        # An event ending at midnight belongs to the day before; one with no length counts.
+        or_(CalendarEvent.end_time > start_utc, CalendarEvent.start_time >= start_utc),
     )
+    # Google's all-day end date is the day after the last one.
     allday = and_(
         CalendarEvent.is_all_day == True,
-        CalendarEvent.start_date <= today_str,
-        CalendarEvent.end_date >= today_str,
+        CalendarEvent.start_date <= day_str,
+        CalendarEvent.end_date > day_str,
     )
     result = await db.execute(
         select(CalendarEvent)
@@ -222,67 +268,38 @@ async def _build_events(db, account_ids: list[int], zone, now_local: datetime) -
             or_(timed, allday),
         )
         .order_by(
-            CalendarEvent.is_all_day.desc(),
+            CalendarEvent.is_all_day.asc(),
             CalendarEvent.start_time.asc().nullslast(),
             CalendarEvent.start_date.asc().nullslast(),
+            CalendarEvent.id.asc(),
         )
     )
-    out: list[dict] = []
-    for e in result.scalars().all():
-        title = (e.summary or "").strip() or "(no title)"
-        loc = (e.location or "").strip()
-        n_att = _attendee_count(e.attendees)
-        kind = _classify_event(
-            e.summary or "", loc, n_att, bool(e.hangout_link),
-            bool(e.organizer_self), bool(e.is_all_day),
-        )
-        if e.is_all_day:
-            out.append({
-                "start": "00:00", "end": "23:59",
-                "startMin": 0, "endMin": 24 * 60,
-                "allDay": True, "title": title, "loc": loc,
-                "kind": kind, "people": n_att,
-            })
-            continue
-        if e.start_time is None or e.end_time is None:
-            continue
-        s_local = e.start_time.astimezone(zone)
-        en_local = e.end_time.astimezone(zone)
-        out.append({
-            "start": _hhmm(s_local), "end": _hhmm(en_local),
-            "startMin": _minutes(s_local), "endMin": _minutes(en_local),
-            "allDay": False, "title": title, "loc": loc,
-            "kind": kind, "people": n_att,
-        })
-    return out
+    return _attending(result.scalars().all())
+
+
+def _midnight(now_local: datetime) -> datetime:
+    return now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def _build_events(db, account_ids: list[int], zone, now_local: datetime) -> list[dict]:
+    """Today's events (in `zone`), mapped to the renderer's event dicts."""
+    midnight = _midnight(now_local)
+    rows = await _events_on(db, account_ids, midnight)
+    return [d for e in rows if (d := _event_dict(e, zone, midnight))]
 
 
 async def _build_tomorrow_first(db, account_ids: list[int], zone, now_local: datetime) -> Optional[dict]:
-    """First timed, non-cancelled event after end-of-today (in `zone`)."""
-    if not account_ids:
-        return None
-    start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    tomorrow_start_utc = (start_local + timedelta(days=1)).astimezone(timezone.utc)
-    result = await db.execute(
-        select(CalendarEvent)
-        .where(
-            CalendarEvent.account_id.in_(account_ids),
-            CalendarEvent.status != "cancelled",
-            CalendarEvent.is_all_day == False,
-            CalendarEvent.start_time >= tomorrow_start_utc,
-        )
-        .order_by(CalendarEvent.start_time.asc())
-        .limit(1)
-    )
-    e = result.scalars().first()
-    if e is None or e.start_time is None:
-        return None
-    s_local = e.start_time.astimezone(zone)
-    return {
-        "start": _ampm(s_local),
-        "title": (e.summary or "").strip() or "(no title)",
-        "loc": (e.location or "").strip(),
-    }
+    """The first event to start tomorrow, else an all-day one, else None."""
+    tomorrow = _midnight(now_local) + timedelta(days=1)
+    for e in await _events_on(db, account_ids, tomorrow):
+        if not e.is_all_day and (e.start_time is None or e.start_time < tomorrow):
+            continue  # still running from tonight
+        return {
+            "start": "All day" if e.is_all_day else _ampm(e.start_time.astimezone(zone)),
+            "title": (e.summary or "").strip() or "(no title)",
+            "loc": (e.location or "").strip(),
+        }
+    return None
 
 
 # ── Mail ───────────────────────────────────────────────────────────────
@@ -601,15 +618,26 @@ def _empty_house() -> dict:
     return {"temps": {}, "people": [], "advisory": ""}
 
 
+def _outdoor_temp(ha: dict) -> Optional[int]:
+    """The weather station's reading, else the forecast service's current temperature."""
+    station = _safe_round((ha.get("temps") or {}).get("outdoor"))
+    if station is not None:
+        return station
+    return _safe_round((ha.get("weather") or {}).get("temperature"))
+
+
+def _sun_minute(value: Optional[str], zone) -> Optional[int]:
+    """Local minute of the day of a sunrise or sunset timestamp."""
+    at = parse_iso(value)
+    return None if at is None else _minutes(at.astimezone(zone))
+
+
 def _build_weather(ha: dict, zone) -> dict:
     w = ha.get("weather") or {}
-    temps = ha.get("temps") or {}
     daily = ((w.get("forecast") or {}).get("daily")) or []
 
     code = _condition_to_code(w.get("state"))
-    now_temp = _safe_round(temps.get("outdoor"))
-    if now_temp is None:
-        now_temp = _safe_round(w.get("temperature"))
+    now_temp = _outdoor_temp(ha)
 
     today = daily[0] if daily else {}
     hi = _safe_round(today.get("temperature")) if today else None
@@ -637,6 +665,7 @@ def _build_weather(ha: dict, zone) -> dict:
         "hi": hi, "lo": lo,
         "sunrise": fmt_clock(sunrise, tz=zone) if sunrise else None,
         "sunset": fmt_clock(sunset, tz=zone) if sunset else None,
+        "sunriseMin": _sun_minute(sunrise, zone), "sunsetMin": _sun_minute(sunset, zone),
         "forecast": forecast,
     }
 
@@ -655,7 +684,7 @@ def _build_house(ha: dict) -> dict:
         advisory = "Windows open"
     return {
         "temps": {
-            "outdoor": _safe_round(temps.get("outdoor")),
+            "outdoor": _outdoor_temp(ha),
             "first": _safe_round(temps.get("first")),
             "second": _safe_round(temps.get("second")),
             "third": _safe_round(temps.get("third")),

@@ -1802,7 +1802,7 @@ EDITORIAL_BRIEFS = {
 
 def _draw_colophon(draw, ctx: RenderContext, ha) -> None:
     """Bottom strip: three columns -- people on the left, italic quote
-    in the center, open windows on the right.
+    in the center, open windows on the right when a sensor reports them.
 
     The time appears only in the masthead, and the rooms we watch are in the
     House rail, so neither repeats here. The right chip reserves its width
@@ -1848,22 +1848,27 @@ def _draw_colophon(draw, ctx: RenderContext, ha) -> None:
     left_end_x = box.x0 + 10 + tracked_width(label_font, s_left, tracking)
 
     # ── Right column: windows ─────────────────────────────────────
-    win_count = len(ha.get("openWindows") or [])
+    open_windows = ha.get("openWindows")
+    win_count = len(open_windows or [])
     if unavailable:
         wins_text = "WINDOWS UNKNOWN"
+    elif open_windows is None:
+        wins_text = ""
     elif win_count:
         wins_text = f"{win_count} WINDOW{'S' if win_count != 1 else ''} OPEN"
     else:
         wins_text = "WINDOWS SHUT"
-    wins_color = (ctx.accent("warn") if (win_count and P.yellow != P.ink)
-                  else ctx.accent("idle"))
-    bullet_dia = 7
-    gap = 4
-    rx = box.x1 - (bullet_dia + gap + tracked_width(label_font, wins_text, tracking))
-    square_marker(draw, rx + 3, baseline - fm.ascent // 2, 3,
-                  filled=bool(win_count), color=wins_color)
-    draw_tracked_text_bl(draw, (rx + bullet_dia + gap, baseline), wins_text,
-                         label_font, wins_color, tracking)
+    rx = box.x1
+    if wins_text:
+        wins_color = (ctx.accent("warn") if (win_count and P.yellow != P.ink)
+                      else ctx.accent("idle"))
+        bullet_dia = 7
+        gap = 4
+        rx -= bullet_dia + gap + tracked_width(label_font, wins_text, tracking)
+        square_marker(draw, rx + 3, baseline - fm.ascent // 2, 3,
+                      filled=bool(win_count), color=wins_color)
+        draw_tracked_text_bl(draw, (rx + bullet_dia + gap, baseline), wins_text,
+                             label_font, wins_color, tracking)
 
     # ── Center column: italic quote (last so it can use the real gap) ──
     quote_font = fonts.serif(12, italic=True, weight="semibold")

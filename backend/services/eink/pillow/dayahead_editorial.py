@@ -139,7 +139,7 @@ def _ampm(minute: int) -> str:
 
 
 def _mer(minute: int) -> str:
-    return "AM" if (minute // 60) < 12 else "PM"
+    return "AM" if (minute // 60) % 24 < 12 else "PM"
 
 
 def _dur_label(start_min: int, end_min: int) -> str:
@@ -245,6 +245,17 @@ def _cloud(draw: ImageDraw.ImageDraw, cx: float, cy: float, w: float,
         draw.rectangle([bx0, by0, bx1, by1], fill=bg)
 
 
+def _flake(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float, color,
+           stroke: int) -> None:
+    """A six-armed snowflake; `r` is the arm length."""
+    import math
+    for i in range(3):
+        a = math.pi / 6 + i * math.pi / 3
+        dx, dy = math.cos(a) * r, math.sin(a) * r
+        draw.line([(cx - dx, cy - dy), (cx + dx, cy + dy)], fill=color,
+                  width=max(1, stroke - 1))
+
+
 def draw_weather_glyph(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int,
                        code: str, *, color, bg, stroke: int = 3) -> None:
     """Hand-built weather symbol (no icon font). Pure ink on `bg`."""
@@ -288,6 +299,15 @@ def draw_weather_glyph(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int,
             x = cx - s * 0.18 + i * s * 0.18
             draw.line([(x, cy + s * 0.22), (x - s * 0.06, cy + s * 0.40)],
                       fill=color, width=st)
+    elif code in ("snow", "sleet"):
+        _cloud(draw, cx, cy - s * 0.06, s * 0.66, color, bg, st)
+        for i in range(3):
+            x = cx - s * 0.20 + i * s * 0.20
+            if code == "sleet" and i != 1:
+                draw.line([(x, cy + s * 0.22), (x - s * 0.06, cy + s * 0.40)],
+                          fill=color, width=st)
+            else:
+                _flake(draw, x, cy + s * (0.38 if i == 1 else 0.30), s * 0.08, color, st)
     else:
         f = _serif(int(s * 0.5), "bold")
         draw_text_bl(draw, (int(cx - s * 0.14), int(cy + s * 0.18)), "?", f, color)
@@ -305,8 +325,18 @@ def _weather_stamp(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int,
 # ── Time-of-day masthead sky (drawn dot-grid halftone) ─────────────────
 
 
-def _sky_period(now_min: int) -> str:
+def _sky_period(now_min: int, sunrise: Optional[int] = None,
+                sunset: Optional[int] = None) -> str:
+    """The sky outside, from today's sunrise and sunset minutes when they're known."""
     h = (now_min or 0) / 60
+    if sunrise is not None and sunset is not None:
+        if now_min < sunrise - 45 or now_min >= sunset + 60:
+            return "night"
+        if now_min < sunrise + 60:
+            return "dawn"
+        if now_min >= sunset - 30:
+            return "dusk"
+        return "morning" if h < 11 else "midday" if h < 15 else "afternoon"
     if h < 5:
         return "night"
     if h < 8:
@@ -320,6 +350,11 @@ def _sky_period(now_min: int) -> str:
     if h < 21:
         return "dusk"
     return "night"
+
+
+def _day_period(day: dict) -> str:
+    w = day.get("weather") or {}
+    return _sky_period(int(day.get("nowMin", 0)), w.get("sunriseMin"), w.get("sunsetMin"))
 
 
 # Target sky hue per period -- a true RGB colour that Atkinson then dithers
@@ -352,7 +387,7 @@ def _period_inks(P: Palette, period: str):
 
 
 def _draw_sky_atkinson(img: Image.Image, x0: int, y0: int, x1: int, y1: int,
-                       now_min: int, P: Palette) -> None:
+                       period: str, P: Palette) -> None:
     """Paint the time-of-day masthead sky as an Atkinson-dithered gradient.
 
     A smooth vertical ramp (dense period-hue at the top fading to paper by
@@ -366,7 +401,6 @@ def _draw_sky_atkinson(img: Image.Image, x0: int, y0: int, x1: int, y1: int,
     h = y1 - y0
     if w <= 0 or h <= 0:
         return
-    period = _sky_period(now_min)
     top = _period_sky_color(P, period)
     inks = _period_inks(P, period)
     white = P.bg
@@ -517,7 +551,6 @@ def _fit_weekday(text: str, max_w: int):
 def _draw_masthead(img: Image.Image, draw: ImageDraw.ImageDraw, day: dict,
                    P: Palette, y: int) -> int:
     d = day.get("date") or {}
-    now_min = int(day.get("nowMin", 0))
     weekday = (d.get("weekday") or "").strip()
     month_day = (d.get("monthDay") or "").strip()
     year = (d.get("year") or "").strip()
@@ -555,7 +588,7 @@ def _draw_masthead(img: Image.Image, draw: ImageDraw.ImageDraw, day: dict,
     band_bottom = weekday_baseline + breath
 
     # Full-bleed time-of-day sky (edge to edge). Ink text draws on top.
-    _draw_sky_atkinson(img, 0, 0, CANVAS_W, band_bottom, now_min, P)
+    _draw_sky_atkinson(img, 0, 0, CANVAS_W, band_bottom, _day_period(day), P)
 
     # Eyebrow row.
     draw_tracked_text_bl(draw, (CX0 + 2, eb_base),
@@ -690,13 +723,10 @@ def _lead_deck(e: dict) -> str:
     return f"{dur} \u00b7 {loc}." if loc else f"{dur}."
 
 
-def _period_word(now_min: int) -> str:
-    p = _sky_period(now_min)
-    if p in ("dusk", "night"):
-        return "evening"
-    if p in ("midday", "afternoon"):
-        return "afternoon"
-    return "morning"
+def _period_word(day: dict) -> str:
+    if int(day.get("nowMin", 0)) < 11 * 60:
+        return "morning"
+    return "evening" if _day_period(day) in ("dusk", "night") else "afternoon"
 
 
 def _fact_strip(draw: ImageDraw.ImageDraw, x0: int, x1: int, y: int,
@@ -808,8 +838,7 @@ def _draw_lead_event(draw: ImageDraw.ImageDraw, day: dict, prep: dict, P: Palett
 
 
 def _draw_lead_calm(draw: ImageDraw.ImageDraw, day: dict, P: Palette, y: int) -> int:
-    now_min = int(day.get("nowMin", 0))
-    word = _period_word(now_min)
+    word = _period_word(day)
     y = _kicker_tab(draw, CX0, CX1, y, "THE QUIET EDITION", _accent(P, "green"), P) + 12
 
     f_cap = _serif(96, "bold")
@@ -1165,7 +1194,7 @@ def _draw_bottom(draw: ImageDraw.ImageDraw, day: dict, P: Palette,
     base = cy + fm.ascent
     tomorrow = (day.get("tomorrow") or {}).get("first") or {}
     if tomorrow:
-        left = f"TOMORROW \u00b7 {tomorrow.get('start', '')} {(tomorrow.get('title') or '').upper()}"
+        left = f"TOMORROW \u00b7 {tomorrow.get('start', '')} {tomorrow.get('title') or ''}".upper()
     else:
         left = "TOMORROW \u00b7 CLEAR"
     draw_text_clipped_bl(draw, (CX0, base), left, f, P.ink, max_w=480)

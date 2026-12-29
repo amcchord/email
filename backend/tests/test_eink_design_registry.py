@@ -29,7 +29,7 @@ from backend.services.terminal.catalog import (
 from backend.services.terminal.renderer import _resolve_design
 
 
-_HOME_SHAPE = {"fetchedAt": "2026-06-05T12:00:00+00:00"}
+_HOME_SHAPE = {"fetchedAt": "2026-06-05T12:00:00+00:00", "openWindows": []}
 
 _EMPTY_DAY = {
     "tz": "UTC",

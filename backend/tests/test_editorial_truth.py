@@ -166,6 +166,35 @@ def test_window_chip_says_what_it_means(monkeypatch, count, label):
     assert label in spy.drawn
 
 
+def test_window_chip_is_silent_without_a_window_sensor(monkeypatch):
+    spy = Spy(monkeypatch)
+    render(full_shape(openWindows=None))
+    assert "WINDOW" not in spy.text
+
+
+def _entity(entity_id, state, device_class, name="Pool Windows"):
+    return {"entity_id": entity_id, "state": state,
+            "attributes": {"device_class": device_class, "friendly_name": name}}
+
+
+@pytest.mark.parametrize(("states", "names"), [
+    # A raised shade named for its window, and a garage door, are not open windows.
+    ([_entity("cover.pool_windows", "open", "shade"),
+      _entity("cover.garage", "open", "garage"),
+      _entity("binary_sensor.front_door", "on", "door")], None),
+    ([_entity("cover.pool_windows", "open", "shade"),
+      _entity("binary_sensor.office", "off", "window")], []),
+    ([_entity("binary_sensor.office", "on", "window", "Office"),
+      _entity("cover.roof", "open", "window", "Roof"),
+      _entity("binary_sensor.den", "off", "window", "Den")], ["Office", "Roof"]),
+    # A sensor that has dropped off can't vouch for its window.
+    ([_entity("binary_sensor.office", "unavailable", "window")], None),
+], ids=["only shades", "sensor shut", "sensors open", "sensor offline"])
+def test_open_windows_come_only_from_window_sensors(states, names):
+    windows = hc.shape_ha_state(states)["openWindows"]
+    assert (windows if windows is None else [w["name"] for w in windows]) == names
+
+
 # Every card sets its headline beside the appliance icon.
 BESIDE_ICON = COLUMN - icons.ICON_SIZE - editorial._ICON_GAP
 # The smallest headline each card falls back to: the single card, a pair, a row of three.

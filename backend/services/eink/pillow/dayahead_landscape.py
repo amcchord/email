@@ -21,6 +21,7 @@ from .dayahead_editorial import (
     PRIO_ACCENT,
     _accent,
     _ampm,
+    _day_period,
     _draw_sky_atkinson,
     _em,
     _prep,
@@ -185,8 +186,7 @@ def _draw_header(
     date = day.get("date") or {}
     weather = day.get("weather") or {}
     now_weather = weather.get("now") or {}
-    now_min = int(day.get("nowMin", 0))
-    _draw_sky_atkinson(image, 0, 0, CANVAS_W, HEADER_BOTTOM, now_min, P)
+    _draw_sky_atkinson(image, 0, 0, CANVAS_W, HEADER_BOTTOM, _day_period(day), P)
     # Spectra color carries the time-of-day sky all the way to the top edge,
     # behind the status metadata. Keep the solid rail only in B&W, where the
     # halftone and small black type would otherwise compete for the same ink.
@@ -692,7 +692,7 @@ def _draw_footer(draw: ImageDraw.ImageDraw, day: dict, P: Palette) -> None:
             part
             for part in (
                 "TOMORROW ·",
-                str(tomorrow.get("start") or ""),
+                str(tomorrow.get("start") or "").upper(),
                 str(tomorrow.get("title") or "").upper(),
             )
             if part

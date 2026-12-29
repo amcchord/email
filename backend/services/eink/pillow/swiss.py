@@ -759,9 +759,14 @@ def _draw_footer(draw, ctx: RenderContext, ha: dict, box: Box) -> None:
     draw_text_bl(draw, (box.x0, baseline),
                  (" & ".join(home) + " home") if home else "Nobody home", font, P.ink)
 
-    windows = len(ha.get("openWindows") or [])
-    window_s = (f"{windows} window{'s' if windows != 1 else ''} open" if windows
-                else "Windows shut")
+    open_windows = ha.get("openWindows")
+    windows = len(open_windows or [])
+    if open_windows is None:  # no window sensor, so nothing to say
+        window_s = ""
+    elif windows:
+        window_s = f"{windows} window{'s' if windows != 1 else ''} open"
+    else:
+        window_s = "Windows shut"
     garage = ((ha.get("garage") or {}).get("state") or "").lower()
     label = _medium(T.LABEL_PX)
     if garage in ("open", "opening"):
@@ -775,4 +780,5 @@ def _draw_footer(draw, ctx: RenderContext, ha: dict, box: Box) -> None:
         draw_text_bl_right(draw, (x1 - w - 22, baseline), window_s, label, P.ink)
     else:
         draw_text_bl_right(draw, (box.x1, baseline),
-                           window_s + _DOT + f"Garage {garage or 'unknown'}", label, P.ink)
+                           (window_s + _DOT if window_s else "")
+                           + f"Garage {garage or 'unknown'}", label, P.ink)

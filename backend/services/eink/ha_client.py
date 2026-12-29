@@ -900,20 +900,21 @@ def shape_ha_state(
     # A missing entity is unknown, not closed.
     garage = {"state": state_str(_GARAGE_ID) or "unknown"}
 
-    # ── Open windows: covers, excluding shades/curtains/garage/skylights ─
-    open_windows: list[dict] = []
+    # ── Open windows ───────────────────────────────────────────────
+    # Only what Home Assistant classes as a window counts. Shades are covers too, some
+    # named for the window they hang in, and "open" on a shade means raised. None means
+    # no window sensor is reporting, so "shut" would be as much a guess as "open".
+    open_windows: Optional[list[dict]] = None
     for s in states:
         eid = s.get("entity_id") or ""
-        if not eid.startswith("cover."):
-            continue
         a = s.get("attributes") or {}
-        name = a.get("friendly_name") or ""
-        haystack = f"{eid} {name}".lower()
-        if re.search(r"shade|blind|curtain|skylight|garage", haystack):
+        if (not eid.startswith(("binary_sensor.", "cover."))
+                or a.get("device_class") != "window"
+                or s.get("state") in (None, "unknown", "unavailable")):
             continue
-        if s.get("state") != "open":
-            continue
-        open_windows.append({"id": eid, "name": name or eid})
+        open_windows = open_windows or []
+        if s.get("state") in ("on", "open"):
+            open_windows.append({"id": eid, "name": a.get("friendly_name") or eid})
 
     # ── Sun ────────────────────────────────────────────────────────
     sun = {
@@ -1004,7 +1005,7 @@ def empty_ha_shape(*, fetched_at: Optional[datetime] = None) -> dict[str, Any]:
         "coffee": {"cupsToday": None},
         "people": [],
         "garage": {"state": "closed"},
-        "openWindows": [],
+        "openWindows": None,
         "sun": {"state": "below_horizon"},
         "solar": {
             "currentKw": None,

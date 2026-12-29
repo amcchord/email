@@ -237,6 +237,16 @@ otherwise, so every design reads the better time as the machine's `remaining`
 (D-059). LG's value counts only when it is a timestamp; its idle "unknown" would
 otherwise look like a programmed dryer cycle and hide the washer-done card.
 
+`openWindows` counts only entities Home Assistant classes as `window`, and is `None`
+when none is reporting; the designs then say nothing about windows. This house has no
+window sensors. Its Lutron shades are covers too, some named for their window, and an
+"open" shade is a raised one.
+
+Day Ahead lists what we're attending on the local day: no declined invitations, one copy
+of an event that several calendars hold, and Google's all-day end date read as the day
+after the last. Events of 24 hours or more join the all-day band. "Tomorrow" is only
+ever tomorrow: its first timed event, else an all-day one, else clear.
+
 `coffee.cupsToday` comes only from `sensor.kitchen_coffee_cups_today`, the Home
 Assistant daily utility meter. HA owns its local-midnight reset; the lifetime
 counter is never substituted. Missing, nonfinite, negative, or fractional
