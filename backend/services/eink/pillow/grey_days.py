@@ -4,7 +4,7 @@ With no shadow to draw, the quiet picture gives way to a set of pages that take 
 clock. There are three kinds:
 
 * ``cartoon``: a room with a caption, whose window shows the weather outside;
-* ``hiding``: a floor of the house with someone to find, in a new place each day;
+* ``hiding``: a floor of the house with someone to find, in a new place every time;
 * ``above``: the house rising out of the cloud, with the sun where it is behind the grey.
 
 The pictures and every word on them are kept with the other private drawings, in ``grey/``
@@ -123,15 +123,16 @@ def _cartoon(page: dict, n: int, sky: str, _ha: dict, ctx: RenderContext,
 
 def _hiding(page: dict, n: int, sky: str, _ha: dict, ctx: RenderContext,
             store: Drawings) -> Optional[GreyPage]:
-    now, day = ctx.now_local, ctx.now_local.toordinal()
-    place = _rotate(page["places"], "place", day)
+    now = ctx.now_local
+    order = f"place {now.toordinal()}"      # each day in its own order, so no place comes back
+    place = _rotate(page["places"], order, n)
     ink = store.mask(f"grey/{place['picture']}.png")
     if ink is None:
         return None
-    before = _rotate(page["places"], "place", day - 1)
+    before = _rotate(page["places"], order, n - 1)
     return GreyPage("hiding", _headline(page, n, now, sky),
                     place["floor"] if now.hour < 12 else place["hint"],
-                    page["yesterday"].format(answer=before["answer"]),
+                    page["last"].format(answer=before["answer"]),
                     _quote(page, n, now, sky), ink)
 
 

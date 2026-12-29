@@ -104,7 +104,7 @@ def test_a_waiting_wash_keeps_its_line_and_the_cartoon_steps_aside(folder, words
         words.clear()
         _set(folder, House(NOON + QUARTER * i, sky="cloudy").washed(200))
         assert "Washer" in words and "since" in words
-        assert not any(w.startswith("\u201cIt isn") or w.startswith("Yesterday") for w in words)
+        assert not any(w.startswith("\u201cIt isn") or w.startswith("Last time") for w in words)
     kinds = [_choose(folder, NOON + QUARTER * i, captioned=False).kind for i in range(4)]
     assert kinds in (["hiding", "above"] * 2, ["above", "hiding"] * 2)
 
@@ -134,13 +134,19 @@ def test_a_cartoon_window_shows_the_weather(folder):
     assert all(p.ink.getbbox() for p in _of_kind(folder, "cartoon", "fog"))
 
 
-def test_the_hiding_place_lasts_all_day_and_is_told_the_next(folder):
-    days = [_of_kind(folder, "hiding", start=NOON + timedelta(days=d)) for d in range(6)]
-    assert all(len({p.ink.tobytes() for p in day}) == 1 for day in days)
-    assert len({day[0].ink.tobytes() for day in days[:5]}) == 5, "a place came back early"
-    for day, after in zip(days, days[1:]):
-        number = day[0].caption.removeprefix("Hint ").removesuffix(".")
-        assert after[0].aside == f"Yesterday: place {number}."
+def test_the_hiding_place_is_new_each_time_and_then_told(folder):
+    turns = _of_kind(folder, "hiding", count=5)
+    assert len({p.ink.tobytes() for p in turns}) == 5, "a place came back early"
+    for turn, after in zip(turns, turns[1:]):
+        number = turn.caption.removeprefix("Hint ").removesuffix(".")
+        assert after.aside == f"Last time: place {number}."
+
+
+def test_each_day_has_its_own_order_of_places(folder):
+    days = [[p.caption for p in _of_kind(folder, "hiding", start=NOON + timedelta(days=d), count=5)]
+            for d in range(6)]
+    assert all(sorted(day) == sorted(days[0]) for day in days)
+    assert len({tuple(day) for day in days}) > 1
 
 
 def test_the_clue_gets_warmer_after_noon(folder):
@@ -214,6 +220,24 @@ def test_the_forecast_says_when_the_sun_is_back(folder, forecast, said):
     assert grey_days.next_sun(forecast, context, drawings.load(str(folder))) == said
 
 
+# ── Enough of everything ───────────────────────────────────────────────
+
+
+@pytest.mark.skipif(not REAL, reason="EINK_TEST_DRAWINGS names no folder")
+@pytest.mark.parametrize("month, sky", [(1, "cloudy"), (3, "rainy"), (6, "cloudy"), (6, "fog"),
+                                        (6, "rainy"), (9, "cloudy"), (12, "rainy")])
+def test_no_picture_comes_twice_in_a_day(month, sky):
+    store = drawings.load(REAL)
+    for day in range(10, 20):
+        seen = []
+        for i in range(96):
+            when = datetime(2027, month, day, 0, 5, tzinfo=ZONE) + QUARTER * i
+            if sun_at(when, store.latitude, store.longitude).elevation >= drawings.LOWEST_SUN:
+                seen.append(_choose(REAL, when, sky).ink.tobytes())
+        assert len(seen) > 25
+        assert len(set(seen)) == len(seen), f"{day}/{month}, {sky}"
+
+
 # ── When something is wrong with the folder ────────────────────────────
 
 
@@ -275,7 +299,7 @@ def test_every_page_has_its_picture_and_every_word_fits(folder, source):
     longest = max((page["answer"] for page in hiding["places"]), key=len)
     for place in hiding["places"]:
         for clue in (place["floor"], place["hint"]):
-            both = clue + hiding["yesterday"].format(answer=longest)
+            both = clue + hiding["last"].format(answer=longest)
             assert face(16).getlength(both) <= room - 16, clue
 
     decks = [cartoon["deck"].format(where=max((s["where"] for s in cartoon["scenes"]), key=len)),

@@ -1231,3 +1231,8 @@ add a new entry that explicitly supersedes the old one.
 - Consequence: The words aren't reviewed with the code, so `test_grey_days.py` checks that every one
   fits when `EINK_TEST_DRAWINGS` names the real folder; run it before installing. A fault in the
   folder costs only these pages. Reverse by deleting `grey/` from the folder; no release is needed.
+- Amended 2026-12-29: no picture should come up twice in a day. A page that comes round every 45
+  minutes runs about 19 times on the longest day, so each kind keeps at least 20 pictures, and every
+  room needs one caption with no conditions or the order shifts as the hours pass. The hiding place
+  used to last all day and is now new each time, in an order shuffled daily, with "Last time" in
+  place of "Yesterday". `test_no_picture_comes_twice_in_a_day` checks the real folder.

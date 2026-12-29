@@ -106,7 +106,7 @@ GREY_BOOK = {
              {"picture": "cartoon-roof", "where": "on the roof", "lines": [
                  {"text": "Only in fog.", "sky": ["fog"]}]}],
          "quotes": [{"text": "A line for the cat.", "byline": "Nobody"}]},
-        {"kind": "hiding", "yesterday": "Yesterday: {answer}.",
+        {"kind": "hiding", "last": "Last time: {answer}.",
          "heads": [{"head": ["Lost:", "one cat."], "deck": "Answers to nothing."},
                    {"head": ["Have you", "seen it?"], "deck": "It has seen you."}],
          "places": [{"picture": f"hiding-{n}", "floor": f"Floor {n}.", "hint": f"Hint {n}.",

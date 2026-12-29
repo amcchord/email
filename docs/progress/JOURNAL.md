@@ -3,6 +3,23 @@
 Newest entries go first. Keep entries concise and factual. Never include
 secrets, email contents, OAuth tokens, or raw private production data.
 
+## 2026-12-29 — The real Maple, and enough of her for a day
+
+- Requested: match the dog to photographs; then "Put her live"; then "many many maples so its
+  unlikely you will see the same one twice in a day". Branch `claude/eink-many-maples`.
+- Pictures: the private house model draws her from the photographs. There are now 44 rooms (were
+  9), 30 hiding places (16) and 20 watches on the roof (3), with 112 captions.
+- Change: `grey_days.py` hides her somewhere new each time instead of once a day, and says where
+  she was "Last time" (D-062, amended). The words file uses `last`, not `yesterday`, so install
+  the new pictures and this code together.
+- Verification: the backend suite passes except the 4 known Day Ahead pixel pins; layout audit
+  clean. On the real folder every word fits and no picture came twice in any of 70 days.
+- Production: at 15:26 UTC swapped only `grey/` for the first set matched to the photographs (47
+  files, checksums match, no restart). All three Home panels fetched it within a minute, no
+  warnings. The set before is `/opt/mail/data/eink-grey-before-likeness`.
+- Not released: this commit and the larger set, which wait for Austin's go-ahead.
+- Next: push, install `grey/`, fast-forward and restart `mailapp`, then watch the panels.
+
 ## 2026-12-29 — Pages that take turns on a grey day
 
 - Requested: something better than the plain house on a grey, quiet day; then, of three options,
