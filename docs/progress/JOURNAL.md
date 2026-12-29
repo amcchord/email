@@ -6,7 +6,7 @@ secrets, email contents, OAuth tokens, or raw private production data.
 ## 2026-12-29 — More than the shadow on a sunny day
 
 - Requested: "add some variety for when it is sunny besides just the shadow". Branch
-  `claude/eink-sunny-days`, not pushed and not released.
+  `claude/eink-sunny-days`.
 - Change: `sunny_days.py` lets the house's shadow take turns with a captioned scene in the sun, a
   cutaway showing the sun on the house's floors at that hour, and the sun's path today (D-063).
   `front_page.py` draws the path. The private `sunny/` folder has 58 scenes in up to three
@@ -14,11 +14,19 @@ secrets, email contents, OAuth tokens, or raw private production data.
 - Verification: the backend suite passes except the 4 known Day Ahead pixel pins; layout audit
   clean. On the real folder every word fits, nothing leaves its place, and no scene or cutaway came
   twice on any of 365 simulated days. A page takes about 12 ms.
-- Production: no changes.
-- Not exercised: a physical panel; whether the real rooms match, since the model has no trees,
-  neighbours or blinds.
-- Next: on approval, install `sunny/` beside `grey/`, then fast-forward and restart `mailapp`. The
-  running code ignores the folder, so the order is safe.
+- Release: Austin said "Put them live". Installed `sunny/` (1,748 files, checksums match), pushed
+  `8d2bddd`, fast-forwarded from `6a9c0c3` and restarted `mailapp` only at 19:04:38 UTC; healthy
+  after 2.6 s. No dependency, migration, worker, frontend, `.env` or panel change.
+- After release: the sky was sunny, so the pages were in use at once. This turn and the next three
+  rendered correctly on the server from live data (29 to 67 ms). All three Home panels checked in and
+  fetched a picture within 41 s, every request 200, no warnings.
+- Correction: the path's own sunset label can differ by a minute from Home Assistant's, and one
+  caption on that page repeated Home Assistant's. It now gives the sun's peak instead. Only
+  `sunny/pages.json` changed; no restart.
+- Not exercised: nobody has reported on a physical panel; nor whether the real rooms match, since
+  the model has no trees, neighbours or blinds.
+- Rollback: delete `/opt/mail/data/eink-drawings/sunny`; the shadow has the picture to itself again.
+  The code can stay.
 
 ## 2026-12-29 — The real Maple, and enough of her for a day
 

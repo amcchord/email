@@ -28,6 +28,8 @@ the pause.
   as `/opt/mail/data/eink-drawings-before-grey-days`. The grey-day
   pictures have changed twice since: `/opt/mail/data/eink-grey-before-likeness`, then
   `/opt/mail/data/eink-grey-before-many`, which needs the code from before `6a9c0c3`.
+- Its sunny pages are live as `8d2bddd` (D-063). To turn them off, delete `sunny/` from the drawings
+  folder on the server; no release is needed. They have not been judged on a physical panel.
 - When two or three appliances run at once, Editorial now gives each a
   card with its icon, headline, and a gauge (two split the column, three take a row
   each, past three two rows plus briefs). Rendered and audited clean on production;
