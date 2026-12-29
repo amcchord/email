@@ -96,7 +96,7 @@ def test_web_display_options_cover_every_supported_combination():
     ]
     options = web_display_options(records)
 
-    assert len(options) == 6
+    assert len(options) == 7
     assert len({option["key"] for option in options}) == len(options)
     assert {
         (option["view"], option["design"], option["profile"])
@@ -104,6 +104,7 @@ def test_web_display_options_cover_every_supported_combination():
     } == {
         ("home", "editorial", "landscape_16_9"),
         ("home", "swiss", "landscape_16_9"),
+        ("home", "front_page", "landscape_16_9"),
         ("day_ahead", "editorial", "landscape_16_9"),
         ("day_ahead", "editorial", "portrait_9_16"),
         ("clock", None, "landscape_16_9"),

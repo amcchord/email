@@ -3,6 +3,26 @@
 Newest entries go first. Keep entries concise and factual. Never include
 secrets, email contents, OAuth tokens, or raw private production data.
 
+## 2026-12-28 — The front page, a third Home design
+
+- Requested: build the chosen front page concept into the service. Branch
+  `claude/eink-front-page`, local only.
+- Change: `front_page` joins Editorial and Swiss, chosen per panel and off by default.
+  `front_states.py` holds the rules as pure functions, `front_page.py` sets the page, and
+  `drawings.py` reads stored pictures of the house from a folder outside Git (D-061).
+  `scripts/eink_drawings/` builds them from the house model. The shape gains the rooms with
+  a light on and, for this design only, what the machines were doing before now. Two faults
+  in the live rules don't occur here: a finished wash no longer vanishes while the dryer is
+  running, and finished dishes no longer read "Hot plates very soon".
+- Verification: 1651 backend passed, 76 skipped, and the 4 known Day Ahead pixel-pin
+  failures, whose pixels match unchanged `main`. All 120 layout audits clean, with the
+  drawings and without. 555 frontend tests passed; no frontend change, so no build. The
+  layout tests also ran on the real drawings. A render takes about 15 ms, against 20 to 30
+  for the other designs. A quiet render makes the same Home Assistant requests as Editorial.
+- Production: none. Not deployed, not pushed, and the drawings are not installed.
+- Not exercised: a physical panel, live Home Assistant data, and Redis.
+- Next: deploy with the runbook's front page section, then set one Home panel to it.
+
 ## 2026-12-28 — Wrong readings on the e-ink screens
 
 - Requested: fix the wrong readings found in a review of the screens, then deploy.

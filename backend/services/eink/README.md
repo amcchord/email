@@ -18,6 +18,9 @@ backend/services/eink/
     fonts.py              # Font loaders
     swiss.py              # Swiss design renderer
     editorial.py          # Editorial design renderer
+    front_page.py         # Front page design renderer
+    front_states.py       # ── Its rules: which machine leads, and what each says
+    drawings.py           # Its stored pictures of the house, kept outside Git
     render.py             # Top-level dispatcher (cache + design pick)
 ```
 
@@ -136,6 +139,9 @@ stay fixed in your new design without you having to remember.
 
 - `backend/tests/test_eink_helpers.py` covers `derive_hvac_state`,
   `parse_iso`, `fmt_clock`, and the floor / zone counters.
+- `backend/tests/test_front_states.py` covers the front page's rules and
+  `test_front_page.py` its layout in 29 states, on stand-in drawings and without any.
+  `EINK_TEST_DRAWINGS=<folder>` runs the layout tests on the real ones too.
 - `backend/tests/test_ha_view.py` covers `ZoneView` /
   `FloorView` / `HvacSummary` / `ApplianceView` end-to-end against the
   same HA shapes the renderers consume. Adding a new appliance should
@@ -168,6 +174,38 @@ The dither follows the tone, and both work at 1x, one decision per panel pixel:
 Every pixel from either is exactly the fill colour, so both pass the `dither=False`
 encoders untouched. Swiss sets `draw.fontmode = "1"` so its text adds no grey either.
 `test_swiss.py` holds both palettes to that.
+
+## The front page
+
+A newspaper for the house. The masthead, the headline column with its quote, and the
+strip along the bottom never move; only the picture changes. The rules for it are in
+`front_states.arrange`, which is pure and tested on its own:
+
+| Question | Rule |
+| --- | --- |
+| Who leads? | A machine that needs a look; the sauna, ready; a finished wash; a finished dryer; whatever is running, soonest finished first; clean dishes, or a wet load waiting for a busy dryer; anything paused or due later; a machine that went silent |
+| What is the picture? | Nothing on: the house by its real shadow, or after dark only its lit windows. One room busy: that room slides out of the house. Two or three: the rooms side by side. The sauna alone fills it |
+| How long does "finished" stay? | A wash leads for an hour, then is a line for up to six, until the dryer starts. A dryer: until it is switched off, six hours at most. Dishes: until the door opens |
+| When has a wet load moved? | When the dryer *starts* after the wash ends. A dryer already running says nothing about it |
+| A machine stops answering mid-cycle? | It keeps its place with `?` and when it was last heard, for two hours. Under five minutes it is only a line |
+| Home Assistant doesn't answer? | The house in dashes and "No news from the house". The clock, the quote and the sun's times don't need the house |
+| Long words? | The headline shrinks, then the deck goes. The quote is always whole |
+
+**Shadows.** The sun's place depends only on its declination and hour angle, so
+`drawings.py` keeps one picture for each step of both: 21 declinations by ten minutes, 1,395
+in all. The hours marked on the lawn are worked out for today. In winter the roof ridge
+points at them all day, seen from the north. On longer days its afternoon shadow falls
+behind the house, so the view turns to the east and the chimney points instead. Under a
+grey sky the house is drawn without a shadow.
+
+**Drawings.** They show a real home, so they are never committed. `EINK_DRAWINGS_PATH`
+names their folder (`/opt/mail/data/eink-drawings` by default) and
+`scripts/eink_drawings/build.py` makes it from the house's Blender model. Without the
+folder the page puts the headline where the picture would be. The build and install steps
+are in the runbook.
+
+It asks Home Assistant for nothing on a quiet render that Editorial doesn't. While a wash
+may be waiting, or a machine is silent, it adds that machine to one history request.
 
 ## Editorial's activity cards
 

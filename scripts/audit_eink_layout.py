@@ -292,12 +292,33 @@ def _editorial_cells() -> List[tuple[str, Box, List[Box]]]:
             for name, box in all_cells]
 
 
+def _front_page_cells() -> List[tuple[str, Box, List[Box]]]:
+    """The picture and the column share the page side by side; neither may cross over."""
+    L = layout.FRONT_PAGE
+    cells = [("masthead", L.masthead), ("picture", L.picture), ("column", L.column),
+             ("strip", L.strip)]
+    return [(name, box, [b for _, b in cells if b is not box]) for name, box in cells]
+
+
+def _front_page_crossings(img: Image.Image) -> List[str]:
+    """Ink in the gutters that separate the front page's fixed parts."""
+    gutters = {"above the strip": (20, 436, 780, 439), "between the columns": (523, 104, 530, 436),
+               "left margin": (0, 104, 14, 436), "right margin": (784, 0, 800, 480),
+               "under the masthead": (20, 102, 780, 106)}
+    grey = img.convert("L")
+    return [f"ink {where}" for where, box in gutters.items()
+            if grey.crop(box).getextrema()[0] < 128]
+
+
 # ── Audit ─────────────────────────────────────────────────────────────
 
 
 def _audit_one(img: Image.Image, name: str, design: str) -> List[str]:
     fails: List[str] = []
-    cells = _swiss_cells() if design == "swiss" else _editorial_cells()
+    cells = {"swiss": _swiss_cells, "editorial": _editorial_cells,
+             "front_page": _front_page_cells}[design]()
+    if design == "front_page":
+        fails += [f"  {name} :: {crossing}" for crossing in _front_page_crossings(img)]
     for cell_name, box, allow in cells:
         bad = assert_box_clean(img, box, allow_outside=allow, band=2,
                                 ink_threshold=50)
@@ -330,7 +351,7 @@ def audit() -> int:
               *singles.items(), *_shared_states(base, singles).items()]
     fails: List[str] = []
 
-    for design in ("editorial", "swiss"):
+    for design in ("editorial", "swiss", "front_page"):
         for palette in ("six", "bw"):
             for state_name, ha in states:
                 img = render_eink_image(

@@ -29,10 +29,13 @@ _CACHE_MAX_ENTRIES = 32
 _cache: "dict[Tuple[str, str, str, str], Tuple[bytes, float, Tuple[int, int]]]" = {}
 
 
-def _ha_hash(ha: Optional[dict]) -> str:
+def _ha_hash(ha: Optional[dict], *, minute: bool = False) -> str:
+    """`minute` keeps the clock in the key, for a design whose picture moves with it."""
     if ha is None:
         return "none"
     copy = {k: v for k, v in ha.items() if k != "fetchedAt"}
+    if minute:
+        copy["minute"] = str(ha.get("fetchedAt"))[:16]
     blob = json.dumps(copy, sort_keys=True, default=str)
     return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
@@ -83,7 +86,7 @@ def render_eink_image(
     P = get_palette(design, palette_name)
     tz = (tz_name or "UTC").strip() or "UTC"
 
-    key = (design, palette_name, tz, _ha_hash(ha_shape))
+    key = (design, palette_name, tz, _ha_hash(ha_shape, minute=design == "front_page"))
     if use_cache:
         cached = _cache_get(key)
         if cached is not None:

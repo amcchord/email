@@ -1191,3 +1191,26 @@ add a new entry that explicitly supersedes the old one.
   passed. LG's value counts only when it is a timestamp: it reads "unknown" while the
   machine is idle, which had looked like a programmed dryer cycle and hid the washer's
   "move it to the dryer" card. Reverse by reading `*_remaining_time` alone again.
+
+## D-061 — The front page keeps its pictures outside Git and its rules apart from its drawing
+
+- Date: 2026-12-28
+- Status: accepted
+- Decision: Home gains a third design, `front_page`, chosen per panel like the others and off
+  by default. Its pictures come from a 3D model of the house, are built by
+  `scripts/eink_drawings/build.py` into 1-bit masks, and are installed in the folder that
+  `EINK_DRAWINGS_PATH` names. They are never committed. Which machine leads, what each one
+  says and how long a finished one stays are pure functions in `front_states.py`. A wet load
+  counts as moved only when the dryer starts after the wash ends, read from Home Assistant's
+  own history. When Home Assistant last answered is kept in Redis.
+- Reason: The drawings show a real home, and the repository is shared more widely than the
+  panels. Precomputing 1,395 shadows by the sun's declination and hour angle keeps a render
+  at about 15 ms and needs no 3D code on the server. The live rule, that any dryer activity
+  dismisses a finished wash, forgets the load whenever two are run back to back. Home
+  Assistant's history survives restarts and agrees across API workers, where a reading held
+  in memory would not.
+- Consequence: A server without the folder sets the page without a picture, and a changed
+  house means a rebuild. While a wash may be waiting, for up to six hours, each render adds
+  one history request. Code from before this decision fails on a panel still set to
+  `front_page`, so panels go back to Editorial before a rollback. Reverse by removing the
+  design from the catalog, palette and renderer registries and deleting the folder.

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
     attachment_storage_path: str = "/opt/mail/data/attachments"
+    # Drawings of the house for the front page. They show a real home, so they live
+    # outside Git; without them the page is set without a picture.
+    eink_drawings_path: str = "/opt/mail/data/eink-drawings"
     terminal_firmware_storage_path: str = "/opt/mail/data/terminal-firmware"
     terminal_firmware_trusted_signing_keys: str = "{}"
     terminal_firmware_minimum_catalog_generation: int = 0

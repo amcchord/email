@@ -221,6 +221,28 @@ def _build_swiss() -> SwissLayout:
 SWISS = _build_swiss()
 
 
+# ── Front page ────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class FrontPageLayout:
+    """The fixed parts of ``front_page.py``: only what fills the picture ever changes."""
+    canvas: Box
+    masthead: Box
+    picture: Box
+    column: Box
+    strip: Box
+
+
+FRONT_PAGE = FrontPageLayout(
+    canvas=Box(0, 0, 800, 480),
+    masthead=Box(0, 0, 800, 101),
+    picture=Box(0, 101, 520, 440),
+    column=Box(520, 101, 800, 440),
+    strip=Box(0, 440, 800, 480),
+)
+
+
 # ── Sanity check ──────────────────────────────────────────────────────
 
 
@@ -236,7 +258,7 @@ def _assert_positive(b: Box, name: str) -> None:
 
 
 def _verify() -> None:
-    """Import-time sanity check for both layouts. Catches a typo before
+    """Import-time sanity check for the layouts. Catches a typo before
     it paints over the panel."""
     for L, name in ((EDITORIAL, "EDITORIAL"), (SWISS, "SWISS")):
         _assert_positive(L.canvas, f"{name}.canvas")
@@ -244,6 +266,11 @@ def _verify() -> None:
             box = getattr(L, attr)
             _assert_positive(box, f"{name}.{attr}")
             _assert_inside(box, L.canvas, f"{name}.{attr}")
+
+    f = FRONT_PAGE
+    for box in (f.masthead, f.picture, f.column, f.strip):
+        _assert_inside(box, f.canvas, "FRONT_PAGE")
+    assert f.picture.x1 <= f.column.x0 and f.column.y1 <= f.strip.y0, "FRONT_PAGE overlaps"
 
     # Editorial masthead bands must stack with no overlap.
     e = EDITORIAL

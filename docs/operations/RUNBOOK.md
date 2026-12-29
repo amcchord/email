@@ -164,6 +164,39 @@ every writer and drainer, audit the table using aggregate state counts, and
 prefer rolling the application forward once production has accepted work. A
 downgrade that drops an outbox destroys idempotency and recovery evidence.
 
+## E-ink Front Page
+
+The Home panels' "Front page" design is off until a panel is set to it. Its pictures show
+the house, so they are not in Git and are installed by hand. Without them the page still
+renders, with the headline in the picture's place.
+
+Build the folder on the Mac that has the model (about 5 minutes; it needs Blender 5):
+
+```bash
+.venv/bin/python scripts/eink_drawings/build.py --model <house.blend> \
+  --latitude <home latitude> --longitude=<home longitude> --out <folder>
+```
+
+Install it (Mutating). A running API notices the new folder by itself:
+
+```bash
+rsync -a --delete <folder>/ root@email.mcchord.net:/opt/mail/data/eink-drawings/
+ssh root@email.mcchord.net 'chown -R mailapp:mailapp /opt/mail/data/eink-drawings'
+```
+
+Turn it on for one panel at a time in Admin, At a Glance: the panel, Design, "Front page
+(the house in pictures)". Choose "Editorial" to go back; the panel follows at its next
+check-in and nothing restarts.
+
+**Before rolling the code back** past the release that added this design, set every panel
+back to Editorial. Older code refuses a design it doesn't know, and those panels would get
+errors instead of a page. This lists any that are left, without names:
+
+```bash
+sudo -u postgres psql -d <database> -tc \
+  "select id from terminal_devices where content_config->>'design' = 'front_page'"
+```
+
 ## Post-deploy Verification
 
 ```bash

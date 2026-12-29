@@ -15,6 +15,8 @@ import asyncio
 import logging
 import math
 import re
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import quote
@@ -314,6 +316,38 @@ _DW_DOOR = "sensor.dishwasher_door"
 _DW_POWER = "switch.dishwasher_power"
 _DW_CONN = "binary_sensor.dishwasher_connectivity"
 
+# Home Assistant's own light for each room, on when anything in the room is. Keyed by the
+# room's area id there, which the front page's drawings use to know whose window is whose.
+_ROOM_LIGHTS = {
+    "workshop": "light.workshop",
+    "first_floor_lower_level_family_room_001": "light.gym",
+    "first_floor_lower_level_great_room_006": "light.lounge",
+    "first_floor_lower_level_basement_hall_010": "light.basement_hall",
+    "apartment": "light.apartment",
+    "kitchen": "light.kitchen",
+    "dining_room": "light.dining_room",
+    "game_room": "light.game_room",
+    "first_floor_family_108": "light.family_room",
+    "first_floor_living_105": "light.living_room",
+    "first_floor_main_entry_101": "light.main_entry",
+    "first_floor_mudroom_104": "light.mudroom",
+    "first_floor_mud_powder_room_106": "light.powder_room",
+    "first_floor_bedroom_109": "light.first_floor_bedroom",
+    "first_floor_garage": "light.garage",
+    "primary_bedroom": "light.primary_bedroom",
+    "primary_bath": "light.primary_bath",
+    "primary_closet": "light.primary_closet",
+    "second_floor_office": "light.allisons_office",
+    "second_floor_bedroom_212": "light.guest_bedroom",
+    "second_floor_bedroom_208": "light.bedroom_1",
+    "second_floor_bedroom_209": "light.bedroom_2",
+    "second_floor_lounge": "light.playroom",
+    "second_floor_connecting_hall": "light.breezeway",
+    "second_floor_laundry_room": "light.laundry_room",
+    "third_floor_sunroom": "light.sunroom",
+    "tree_house": "light.tree_house",
+}
+
 _CLIMATE_BASEMENT = "climate.basement"
 _CLIMATE_FIRST = "climate.first_floor"
 _CLIMATE_SECOND = "climate.second_floor"
@@ -609,6 +643,7 @@ def shape_ha_state(
     solar_periods: Optional[dict[str, Any]] = None,
     sauna_history: Optional[list[dict[str, float]]] = None,
     cycle_history: Optional[dict[str, list[dict[str, Any]]]] = None,
+    machine_history: Optional[dict[str, list[dict[str, Any]]]] = None,
 ) -> dict[str, Any]:
     """Reshape `/api/states` into the HAShape consumed by the React designs.
 
@@ -634,6 +669,9 @@ def shape_ha_state(
     session's room readings, which the heat-up chart draws behind Home
     Assistant's projection. The forecast itself comes from
     `sensor.sauna_heat_forecast` and shows without the history.
+
+    `machine_history` is recent status history for machines whose past matters: it adds
+    `lastStarted` and, for one that has stopped answering, `lastSeen`.
     """
     fetched_at = fetched_at or datetime.now(timezone.utc)
     idx = {s.get("entity_id"): s for s in states if s.get("entity_id")}
@@ -823,6 +861,12 @@ def shape_ha_state(
         "connected": state_str(_DW_CONN) == "on",
     }
 
+    for entity, machine in ((_WASHER_STATUS, washer), (_DRYER_STATUS, dryer),
+                            (_DW_STATE, dishwasher), (_SAUNA_ID, sauna)):
+        rows = (machine_history or {}).get(entity)
+        if machine is not None and rows is not None:
+            machine.update(_machine_past(entity, rows, state_str(entity)))
+
     # ── All climates (excluding sauna + serial-test entities) ──────
     all_climates: list[dict] = []
     floor_activity: dict[str, list[dict]] = {
@@ -956,6 +1000,7 @@ def shape_ha_state(
         "people": people,
         "garage": garage,
         "openWindows": open_windows,
+        "litRooms": _lit_rooms(state_str),
         "sun": sun,
         "solar": solar,
         "pool": pool,
@@ -969,6 +1014,14 @@ def shape_ha_state(
         # renderer rebuilds them from floorActivity in
         # backend/services/eink/pillow/helpers.py.
     }
+
+
+def _lit_rooms(state_str: Callable[[str], Optional[str]]) -> Optional[list[str]]:
+    """Area ids of the rooms with a light on; None when no room light is reporting."""
+    states = {area: state_str(entity) for area, entity in _ROOM_LIGHTS.items()}
+    if not any(state in ("on", "off") for state in states.values()):
+        return None
+    return [area for area, state in states.items() if state == "on"]
 
 
 def unavailable_ha_shape(*, fetched_at: Optional[datetime] = None) -> dict[str, Any]:
@@ -1246,7 +1299,59 @@ def _cycle_segments(
     return segments or None
 
 
-async def fetch_and_shape(settings: TerminalSettings) -> Optional[dict[str, Any]]:
+def _was_working(entity: str, state: str) -> bool:
+    """Whether a machine reporting `state` was in the middle of something."""
+    if entity == _DW_STATE:
+        return state == "run"
+    if entity == _SAUNA_ID:
+        return state == "heat"
+    return state not in _CYCLE_IDLE_STATES | _CYCLE_NO_READING | {"error", "reserved"}
+
+
+def _machine_past(entity: str, rows: list[dict[str, Any]],
+                  live: Optional[str]) -> dict[str, Any]:
+    """What a machine's recent history adds to its current state.
+
+    `lastStarted` is when it last began working, as an epoch, or None if it hasn't in the
+    look-back. A machine already working when the look-back opens counts from there.
+    `lastSeen` is there only for a machine that stopped answering while it was working:
+    what it last reported, and when it went quiet.
+    """
+    started, working, last, quiet_since = None, False, None, None
+    for row in rows:
+        if row["s"] in _CYCLE_NO_READING:  # an outage neither ends nor starts a cycle
+            quiet_since = quiet_since if quiet_since is not None else row["t"]
+            continue
+        now_working = _was_working(entity, row["s"])
+        if now_working and not working:
+            started = row["t"]
+        working, last, quiet_since = now_working, row["s"], None
+    past: dict[str, Any] = {"lastStarted": started}
+    if (live or "").lower() in _CYCLE_NO_READING and working and quiet_since is not None:
+        past["lastSeen"] = {
+            "status": last,
+            "at": datetime.fromtimestamp(quiet_since, tz=timezone.utc).isoformat(),
+        }
+    return past
+
+
+def _past_matters(state_index: dict[str, dict]) -> list[str]:
+    """Machines whose history the front page needs: any that has stopped answering, and the
+    dryer while a finished wash may still be waiting for it."""
+    def state(entity: str) -> str:
+        return str((state_index.get(entity) or {}).get("state") or "").lower()
+
+    wanted = [entity for entity in (_WASHER_STATUS, _DRYER_STATUS, _DW_STATE, _SAUNA_ID)
+              if entity in state_index and state(entity) in _CYCLE_NO_READING]
+    washed = _epoch((state_index.get(_WASHER_NOTIF) or {}).get("state"))
+    recent = washed is not None and time.time() - washed < _CYCLE_HISTORY_HOURS * 3600
+    if recent and _DRYER_STATUS not in wanted:
+        wanted.append(_DRYER_STATUS)
+    return wanted
+
+
+async def fetch_and_shape(settings: TerminalSettings, *,
+                          machine_history: bool = False) -> Optional[dict[str, Any]]:
     """Fetch HA states + forecasts using a TerminalSettings row and return the
     shaped HAShape.
 
@@ -1259,6 +1364,9 @@ async def fetch_and_shape(settings: TerminalSettings) -> Optional[dict[str, Any]
     Returns `None` if HA is not configured or the states call fails. The
     caller should treat None as "render the calm state" rather than 500'ing
     -- a dashboard with a stale-but-painted face is better than a missing one.
+
+    `machine_history` also looks at what machines were doing before now, in the same
+    history request a running cycle already makes.
     """
     url = (settings.home_assistant_url or "").strip()
     if not url or not settings.home_assistant_token_encrypted:
@@ -1314,6 +1422,8 @@ async def fetch_and_shape(settings: TerminalSettings) -> Optional[dict[str, Any]
         if str((state_index.get(entity) or {}).get("state") or "").lower()
         not in _CYCLE_IDLE_STATES | _CYCLE_NO_READING
     ]
+    if machine_history:
+        cycling += [e for e in _past_matters(state_index) if e not in cycling]
 
     async def _sauna_history() -> Optional[list[dict[str, float]]]:
         if (state_index.get(_SAUNA_ID) or {}).get("state") != "heat":
@@ -1336,6 +1446,7 @@ async def fetch_and_shape(settings: TerminalSettings) -> Optional[dict[str, Any]
         fetched_at=datetime.now(timezone.utc),
         sauna_history=sauna_history,
         cycle_history=cycle_history,
+        machine_history=cycle_history if machine_history else None,
         weather_entity_id=weather_eid,
         forecast_daily=daily,
         forecast_hourly=hourly,

@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from backend.models.terminal import TerminalDevice, TerminalSettings
 from backend.services.dashboard_snippet import get_current_snippet_dict
+from backend.services.eink import last_heard
 from backend.services.eink.ha_client import fetch_and_shape, unavailable_ha_shape
 from backend.services.eink.pillow import render_eink_image
 from backend.services.eink.pillow.palette import registered_palette_designs
@@ -339,18 +340,25 @@ async def render_dashboard_bmp(
     the panel receives a valid frame that says the house data is missing,
     instead of stalling on the previous one.
     """
-    ha_shape: Optional[dict[str, Any]]
-    try:
-        ha_shape = await fetch_and_shape(settings)
-    except Exception:
-        logger.exception("HA fetch unexpectedly raised; rendering without house data")
-        ha_shape = None
-    if ha_shape is None:
-        ha_shape = unavailable_ha_shape()
-
     design = (design_override or _resolve_design(device)).strip().lower()
     if design not in _VALID_DESIGNS:
         raise ValueError(f"No catalog design registered for {design!r}")
+    front_page = design == "front_page"
+
+    ha_shape: Optional[dict[str, Any]]
+    try:
+        # Only the front page asks what the machines were doing before now.
+        ha_shape = await (fetch_and_shape(settings, machine_history=True) if front_page
+                          else fetch_and_shape(settings))
+    except Exception:
+        logger.exception("HA fetch unexpectedly raised; rendering without house data")
+        ha_shape = None
+    if front_page and ha_shape is not None:
+        await last_heard.remember(settings.user_id, ha_shape["fetchedAt"])
+    if ha_shape is None:
+        ha_shape = unavailable_ha_shape()
+        if front_page:
+            ha_shape["lastHeard"] = await last_heard.recall(settings.user_id)
     palette = _palette_for_variant(variant)
     tz_name = (settings.timezone or "UTC").strip() or "UTC"
 

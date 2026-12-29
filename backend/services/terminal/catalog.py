@@ -62,6 +62,10 @@ DESIGNS: dict[str, DesignDefinition] = {
         key="swiss",
         label="Swiss (big number / dither)",
     ),
+    "front_page": DesignDefinition(
+        key="front_page",
+        label="Front page (the house in pictures)",
+    ),
 }
 
 
@@ -88,7 +92,7 @@ VIEWS: dict[str, ViewDefinition] = {
         key="home",
         label="Home Dashboard",
         content_type="eink_dashboard",
-        design_keys=("editorial", "swiss"),
+        design_keys=("editorial", "swiss", "front_page"),
         profile_keys=("landscape_16_9",),
         default_design="editorial",
     ),

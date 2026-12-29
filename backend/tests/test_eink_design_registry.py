@@ -72,13 +72,14 @@ def test_catalog_designs_have_exact_renderer_and_palette_registration():
     palettes = registered_palette_designs()
 
     assert implementations == {
-        "eink_dashboard": frozenset({"editorial", "swiss"}),
+        "eink_dashboard": frozenset({"editorial", "swiss", "front_page"}),
         "day_ahead": frozenset({"editorial"}),
     }
-    assert palettes == frozenset({"editorial", "swiss"})
+    assert palettes == frozenset({"editorial", "swiss", "front_page"})
     assert profiles == {
         ("eink_dashboard", "editorial"): frozenset({"landscape_16_9"}),
         ("eink_dashboard", "swiss"): frozenset({"landscape_16_9"}),
+        ("eink_dashboard", "front_page"): frozenset({"landscape_16_9"}),
         ("day_ahead", "editorial"): frozenset(
             {"landscape_16_9", "portrait_9_16"}
         ),
@@ -98,7 +99,7 @@ def test_catalog_completeness_checks_fail_closed_on_missing_or_hidden_code():
                 "day_ahead": {"editorial"},
             },
             profile_implementations=registered_profiles_by_content_design(),
-            palette_designs={"editorial", "swiss"},
+            palette_designs=registered_palette_designs(),
         )
 
     with pytest.raises(CatalogImplementationError, match="palette registry"):
@@ -114,6 +115,7 @@ def test_catalog_completeness_checks_fail_closed_on_missing_or_hidden_code():
             profile_implementations={
                 ("eink_dashboard", "editorial"): {"landscape_16_9"},
                 ("eink_dashboard", "swiss"): {"landscape_16_9"},
+                ("eink_dashboard", "front_page"): {"landscape_16_9"},
                 ("day_ahead", "editorial"): {"portrait_9_16"},
             },
             palette_designs=registered_palette_designs(),

@@ -59,6 +59,18 @@ def _render_swiss(
     swiss.render_dashboard(image, shape, palette, tz_name=tz_name)
 
 
+def _render_front_page(
+    image: Image.Image,
+    shape: dict,
+    palette: Palette,
+    *,
+    tz_name: Optional[str] = None,
+) -> None:
+    from . import front_page
+
+    front_page.render_dashboard(image, shape, palette, tz_name=tz_name)
+
+
 def _render_day_ahead_editorial(
     image: Image.Image,
     shape: dict,
@@ -105,6 +117,17 @@ _REGISTRY = {
                         profile_key="landscape_16_9",
                         canvas_size=(800, 480),
                         render=_render_swiss,
+                    ),
+                }
+            ),
+            "front_page": MappingProxyType(
+                {
+                    "landscape_16_9": DesignRenderer(
+                        content_type="eink_dashboard",
+                        design_key="front_page",
+                        profile_key="landscape_16_9",
+                        canvas_size=(800, 480),
+                        render=_render_front_page,
                     ),
                 }
             ),

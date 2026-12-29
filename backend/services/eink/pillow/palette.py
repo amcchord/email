@@ -119,6 +119,13 @@ PALETTE_REGISTRY: Mapping[str, Mapping[str, Palette]] = MappingProxyType(
                 "bw": SW_PALETTE_BW,
             }
         ),
+        # One ink on paper, whatever the panel can show.
+        "front_page": MappingProxyType(
+            {
+                "six": E_PALETTE_SIX,
+                "bw": E_PALETTE_BW,
+            }
+        ),
     }
 )
 
