@@ -15,9 +15,16 @@ secrets, email contents, OAuth tokens, or raw private production data.
 - Verification: the backend suite passes except the 4 known Day Ahead pixel pins; layout audit
   clean. The grey-day tests also ran on the real folder: every picture present, every word fits,
   and nothing leaves its place over a day in five months.
-- Production: none. Not pushed, not deployed, and the new drawings are not installed.
-- Not exercised: a physical panel.
-- Next: release with the runbook's front page section.
+- Production: Austin said "Yes deploy it". Copied the live drawings aside, installed 1,476 files
+  (checksums match), fast-forwarded `76b1934` to `cf244cd` and restarted `mailapp` only; healthy
+  after 2 s. No dependency, migration, worker, frontend, `.env` or panel change.
+- After release: the day was grey and quiet, so the pages showed at once. Rendered this turn and
+  the next two on the server from live data: all three kinds correct, 48,062 bytes as the panels
+  expect. All three Home panels checked in within 20 s, every request 200, no warnings.
+- Not exercised: nobody has reported on a physical panel yet.
+- Rollback: delete `grey/` for the pages alone; or fast-forward a revert and put
+  `eink-drawings-before-grey-days` back. The older code also reads the new drawings.
+- Next: match the dog to a photo when there is one.
 
 ## 2026-12-28 — The front page, a third Home design
 

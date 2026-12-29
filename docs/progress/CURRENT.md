@@ -23,9 +23,9 @@ the pause.
   check in. The offline 7.3-inch colour panel is still on Editorial. Its drawings are
   installed at `/opt/mail/data/eink-drawings` (runbook, "E-ink Front Page"; D-061). Before
   rolling back past `76b1934`, set those panels to another design.
-- Grey-day pages for it are finished on `claude/eink-grey-days` and not deployed (D-062). Next:
-  push, install the new drawings folder, fast-forward the server and restart `mailapp`. The
-  panels need no change.
+- Its grey-day pages are live as `cf244cd` (D-062). They need no panel setting. To turn them off,
+  delete `grey/` from the drawings folder on the server. The drawings from before are kept there
+  as `/opt/mail/data/eink-drawings-before-grey-days`.
 - When two or three appliances run at once, Editorial now gives each a
   card with its icon, headline, and a gauge (two split the column, three take a row
   each, past three two rows plus briefs). Rendered and audited clean on production;

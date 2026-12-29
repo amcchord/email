@@ -182,7 +182,8 @@ and holds their words. `--grey` adds them; without it the build keeps the ones a
 `<folder>`. To change only their words, replace `grey/pages.json` on the server; the next render
 reads it. Without `grey/` a grey day shows the plain house, as before.
 
-Install it (Mutating). A running API notices the new folder by itself:
+Install it (Mutating). A running API notices the new folder by itself. To replace one that is in
+use, extract beside it, compare checksums and swap the two with `mv`:
 
 ```bash
 # The server has no rsync, so send an archive.
