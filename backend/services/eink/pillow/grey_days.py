@@ -13,6 +13,7 @@ workers agree and nothing is stored. A page that can't be read gives up its turn
 
 An entry in ``pages.json`` can say when it applies: ``sky`` lists any of "dry", "wet" and
 "fog"; ``from`` and ``until`` are local hours, 13.5 being half past one; ``months`` are numbers.
+``sunny_days`` shares these rules and adds ``below`` and ``above``, in degrees outside.
 """
 from __future__ import annotations
 
@@ -46,6 +47,7 @@ class GreyPage:
     ink: Image.Image
     cover: Optional[Image.Image] = None      # what stands in front of the sun
     perch: tuple[float, float] = (0, 0)      # who keeps watch, for the hours to keep clear of
+    horizon: float = 0                       # where the sun's path comes down to
 
 
 def kind_of_sky(state: str) -> Optional[str]:
@@ -81,27 +83,34 @@ def choose(ha: dict, ctx: RenderContext, store: Drawings, *,
 # ── Choosing ───────────────────────────────────────────────────────────
 
 
-def applies(rule: dict[str, Any], now: datetime, sky: str) -> bool:
+def applies(rule: dict[str, Any], now: datetime, sky: str,
+            degrees: Optional[float] = None) -> bool:
     hour = now.hour + now.minute / 60
+    if degrees is None and ("below" in rule or "above" in rule):
+        return False
     return (sky in rule.get("sky", (sky,)) and rule.get("from", 0) <= hour < rule.get("until", 24)
-            and now.month in rule.get("months", (now.month,)))
+            and now.month in rule.get("months", (now.month,))
+            and (degrees is None
+                 or rule.get("above", -999) < degrees < rule.get("below", 999)))
 
 
-def _pick(rules: list[dict], seed: str, n: int, now: datetime, sky: str) -> Optional[dict]:
+def pick(rules: list[dict], seed: str, n: int, now: datetime, sky: str,
+         degrees: Optional[float] = None) -> Optional[dict]:
     """The nth of those that apply now, in a shuffled order that never repeats early."""
-    fitting = [rule for rule in rules if applies(rule, now, sky)]
+    fitting = [rule for rule in rules if applies(rule, now, sky, degrees)]
     return _rotate(fitting, seed, n) if fitting else None
 
 
-def _headline(page: dict, n: int, now: datetime, sky: str, **words: str) -> tuple[str, str, str]:
-    head = _pick(page["heads"], "head", n, now, sky)
+def headline(page: dict, n: int, now: datetime, sky: str, degrees: Optional[float] = None,
+             **words: str) -> tuple[str, str, str]:
+    head = pick(page["heads"], "head", n, now, sky, degrees)
     upright, slanted = head["head"]
     return upright, f" {slanted}", (head.get("deck") or page["deck"]).format(**words).strip()
 
 
-def _quote(page: dict, n: int, now: datetime, sky: str) -> Optional[dict[str, str]]:
+def own_quote(page: dict, n: int, now: datetime, sky: str) -> Optional[dict[str, str]]:
     """Every other time the page comes round, a line of its own instead of the hourly one."""
-    line = _pick(page["quotes"], "quote", n // 2, now, sky) if n % 2 == 0 else None
+    line = pick(page["quotes"], "quote", n // 2, now, sky) if n % 2 == 0 else None
     return line and {"kind": "quote", "text": line["text"], "byline": line["byline"]}
 
 
@@ -116,9 +125,9 @@ def _cartoon(page: dict, n: int, sky: str, _ha: dict, ctx: RenderContext,
     ink = store.mask(f"grey/{scene['picture']}-{'wet' if sky == 'wet' else 'dry'}.png")
     if ink is None:
         return None
-    line = _pick(scene["lines"], scene["picture"], n // len(scenes), now, sky)
-    return GreyPage("cartoon", _headline(page, n, now, sky, where=scene["where"]),
-                    f"\u201c{line['text']}\u201d", "", _quote(page, n, now, sky), ink)
+    line = pick(scene["lines"], scene["picture"], n // len(scenes), now, sky)
+    return GreyPage("cartoon", headline(page, n, now, sky, where=scene["where"]),
+                    f"\u201c{line['text']}\u201d", "", own_quote(page, n, now, sky), ink)
 
 
 def _hiding(page: dict, n: int, sky: str, _ha: dict, ctx: RenderContext,
@@ -130,10 +139,10 @@ def _hiding(page: dict, n: int, sky: str, _ha: dict, ctx: RenderContext,
     if ink is None:
         return None
     before = _rotate(page["places"], order, n - 1)
-    return GreyPage("hiding", _headline(page, n, now, sky),
+    return GreyPage("hiding", headline(page, n, now, sky),
                     place["floor"] if now.hour < 12 else place["hint"],
                     page["last"].format(answer=before["answer"]),
-                    _quote(page, n, now, sky), ink)
+                    own_quote(page, n, now, sky), ink)
 
 
 def _above(page: dict, n: int, sky: str, ha: dict, ctx: RenderContext,
@@ -147,9 +156,9 @@ def _above(page: dict, n: int, sky: str, ha: dict, ctx: RenderContext,
     height = round(sun_at(ctx.now_utc, store.latitude, store.longitude).elevation)
     setting = parse_iso((ha.get("sun") or {}).get("nextSetting"))
     aside = "" if setting is None else f"Sunset {fmt_clock(setting, tz=ctx.zone).split(' ')[0]}."
-    return GreyPage("above", _headline(page, n, now, sky, sun=next_sun(ha, ctx, store)),
+    return GreyPage("above", headline(page, n, now, sky, sun=next_sun(ha, ctx, store)),
                     _rotate(page["captions"], "caption", n).format(height=height), aside,
-                    _quote(page, n, now, sky), ink, cover, tuple(chosen["perch"]))
+                    own_quote(page, n, now, sky), ink, cover, tuple(chosen["perch"]))
 
 
 _SETTERS = {"cartoon": _cartoon, "hiding": _hiding, "above": _above}

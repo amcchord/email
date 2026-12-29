@@ -9,8 +9,9 @@ The drawings show a real home. Keep FOLDER out of Git, and copy it to the folder
 script inks them, packs them as 1-bit PNGs and writes the manifest the renderer reads. The
 new folder replaces the old one only when everything has been built and read back.
 
-The grey-day pages are drawn elsewhere, because their words and rooms are private. ``--grey``
-names their folder, with ``pages.json`` in it; without it, those in FOLDER already are kept.
+The grey-day and sunny pages are drawn elsewhere, because their words and rooms are private.
+``--grey`` and ``--sunny`` name their folders, each with its ``pages.json``; without them, those
+in FOLDER already are kept.
 """
 from __future__ import annotations
 
@@ -230,8 +231,8 @@ def pack(raw: Path, out: Path, days: list[dict], latitude: float, longitude: flo
             "views": views, "days": entries, "marks": marks, "picks": picks, "gaps": gaps}
 
 
-def add_grey(folder: Path, new: Path) -> int:
-    """Copy the grey-day pages in, refusing any picture that isn't a mask of the right size."""
+def add_pages(folder: Path, new: Path, name: str) -> int:
+    """Copy the grey-day or sunny pages in, refusing any picture that isn't a mask of the size."""
     pictures = sorted(folder.glob("*.png"))
     for path in pictures:
         with Image.open(path) as picture:
@@ -240,9 +241,9 @@ def add_grey(folder: Path, new: Path) -> int:
     book = json.loads((folder / "pages.json").read_text(encoding="utf-8"))
     if book.get("version") != drawings.GREY_VERSION:
         raise SystemExit(f"{folder}/pages.json isn't version {drawings.GREY_VERSION}")
-    (new / "grey").mkdir()
+    (new / name).mkdir()
     for path in [*pictures, folder / "pages.json"]:
-        shutil.copyfile(path, new / "grey" / path.name)
+        shutil.copyfile(path, new / name / path.name)
     return len(pictures)
 
 
@@ -253,6 +254,7 @@ def main() -> int:
     parser.add_argument("--longitude", required=True, type=float)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--grey", type=Path, help="folder of grey-day pages to include")
+    parser.add_argument("--sunny", type=Path, help="folder of sunny pages to include")
     parser.add_argument("--blender", default="blender")
     parser.add_argument("--workers", type=int, default=4, help="Blender processes for shadows")
     args = parser.parse_args()
@@ -265,9 +267,10 @@ def main() -> int:
         draw(args.blender, os.path.abspath(args.model), Path(raw), groups)
         manifest = pack(Path(raw), Path(new), days, args.latitude, args.longitude)
         (Path(new) / drawings.MANIFEST).write_text(json.dumps(manifest))
-        grey = args.grey or args.out / "grey"
-        if args.grey or grey.is_dir():
-            print(f"{add_grey(grey, Path(new))} grey-day drawings from {grey}")
+        for name, given in (("grey", args.grey), ("sunny", args.sunny)):
+            pages = given or args.out / name
+            if given or pages.is_dir():
+                print(f"{add_pages(pages, Path(new), name)} {name}-day drawings from {pages}")
         built = drawings.load(new)
         files = sorted(p for p in Path(new).rglob("*.png"))
         if built is None or any(built.mask(str(p.relative_to(new))) is None for p in files):

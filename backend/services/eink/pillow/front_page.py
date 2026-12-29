@@ -4,7 +4,8 @@ The masthead, the headline column with its quote, and the strip along the bottom
 move. The picture on the left is rebuilt from what the machines are doing:
 
 * nothing on: the house from above, its real shadow falling at the hour, or after dark only
-  the windows of rooms that have a light on; on a grey day, the pages in ``grey_days``;
+  the windows of rooms that have a light on; the shadow takes turns with the pages in
+  ``sunny_days``, and on a grey day those in ``grey_days`` have the picture to themselves;
 * one room busy: that room slides out of the house along its own sight lines;
 * two or three rooms busy: the rooms side by side, each machine showing its own state.
 
@@ -26,8 +27,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from backend.config import get_settings
 
-from ..sky_position import MoonPosition, SunPosition, horizon_crossing, moon_at, sun_at
-from . import drawings, flavor, fonts, front_states, grey_days
+from ..sky_position import (MoonPosition, SunPosition, horizon_crossing, moon_at, place_sun,
+                            sun_at)
+from . import drawings, flavor, fonts, front_states, grey_days, sunny_days
 from .editorial import _WI_CODEPOINT, _WI_FALLBACK
 from .front_states import LOST, NEEDS, NEXT, ON, WAITING, Machine
 from .grey_days import GreyPage
@@ -210,12 +212,12 @@ def set_page(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings]) -
     sheet = Sheet()
     machines = front_states.arrange(ha, ctx)
     headline, quote = _headline(ha, ctx, machines), _quote(ha, ctx)
-    grey = _grey_day(ha, ctx, store, machines)
-    if grey is not None:
-        headline, quote = grey.headline, grey.quote or quote
+    page = _quiet_page(ha, ctx, store, machines)
+    if page is not None:
+        headline, quote = page.headline, page.quote or quote
     _masthead(sheet, ha, ctx)
     before = sheet.ink.copy()
-    if store is not None and _picture(sheet, ha, ctx, store, machines, grey):
+    if store is not None and _picture(sheet, ha, ctx, store, machines, page):
         _column(sheet, headline, quote)
     else:
         sheet.paste(Image.new("1", SIZE, 1), 0, 0, PAPER)
@@ -225,13 +227,14 @@ def set_page(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings]) -
     return sheet
 
 
-def _grey_day(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings],
-              machines: list[Machine]) -> Optional[GreyPage]:
-    """The page for a grey, quiet day, when it is one."""
+def _quiet_page(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings],
+                machines: list[Machine]) -> Optional[GreyPage]:
+    """The page for a quiet hour of daylight, unless it is the plain picture's turn."""
     if (store is None or ha.get("unavailable") or any(m.claims_picture for m in machines)
             or _after_dark(ctx, store)):
         return None
-    return grey_days.choose(ha, ctx, store, captioned=not machines)
+    return (grey_days.choose(ha, ctx, store, captioned=not machines)
+            or sunny_days.choose(ha, ctx, store, captioned=not machines))
 
 
 def _after_dark(ctx: RenderContext, store: drawings.Drawings) -> bool:
@@ -463,14 +466,14 @@ def _crossing(day: datetime, store: drawings.Drawings, *, rising: bool) -> Optio
 
 
 def _picture(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings,
-             machines: list[Machine], grey: Optional[GreyPage] = None) -> bool:
+             machines: list[Machine], page: Optional[GreyPage] = None) -> bool:
     """Draw the picture and what is under it. False when a drawing it needs can't be read."""
     if ha.get("unavailable"):
         return _silent_house(sheet, ha, ctx, store)
     busy = [m for m in machines if m.claims_picture]
     rooms = [room for room in ROOMS if any(m.room == room for m in busy)]
     if not rooms:
-        return _quiet_house(sheet, ha, ctx, store, machines, grey)
+        return _quiet_house(sheet, ha, ctx, store, machines, page)
     # A machine that no longer claims the picture still shows in a room that is out anyway.
     shown = {room: _in_order(m for m in machines if m.room == room) for room in rooms}
     if len(rooms) == 1:
@@ -501,10 +504,10 @@ def _in_order(machines) -> list[Machine]:
 
 
 def _quiet_house(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings,
-                 waiting: list[Machine], grey: Optional[GreyPage]) -> bool:
+                 waiting: list[Machine], page: Optional[GreyPage]) -> bool:
     sky = str((ha.get("weather") or {}).get("state") or "").lower()
-    if grey is not None:
-        caption = _by_grey(sheet, ctx, store, grey)
+    if page is not None:
+        caption = _by_page(sheet, ctx, store, page)
     elif _after_dark(ctx, store):
         caption = _by_night(sheet, ha, ctx, store, sky)
     else:
@@ -516,8 +519,8 @@ def _quiet_house(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Dra
         share = PICTURE_W / len(waiting)
         for i, item in enumerate(waiting):
             _row(sheet, item, PICTURE_X + 4 + i * share, CAPTION, share - 12)
-    elif grey is not None:
-        _grey_caption(sheet, grey)
+    elif page is not None:
+        _page_caption(sheet, page)
     else:
         sheet.text(PICTURE_X, CAPTION, caption, italic(19))
     return True
@@ -547,19 +550,19 @@ def _by_day(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings
     return f"{caption} {setting}".strip()
 
 
-def _by_grey(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings, page: GreyPage) -> str:
+def _by_page(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings, page: GreyPage) -> str:
     if page.cover is not None:
-        _hidden_sun(sheet, ctx, store, page)
+        (_sun_path if page.kind == "path" else _hidden_sun)(sheet, ctx, store, page)
         sheet.paste(page.cover, PICTURE_X, PICTURE_Y, PAPER)
     sheet.paste(page.ink, PICTURE_X, PICTURE_Y)
     _frame(sheet)
     return page.caption
 
 
-def _grey_caption(sheet: Sheet, page: GreyPage) -> None:
+def _page_caption(sheet: Sheet, page: GreyPage) -> None:
     """A clue on the left and its companion on the right, or a cartoon's caption in the middle."""
     caption, aside = _held(page.caption), _held(page.aside)
-    if page.kind == "cartoon":
+    if page.kind in ("cartoon", "field"):
         size = _fit([caption], italic, (22, 21, 20, 19, 18, 17, 16), PICTURE_W)
         sheet.text(PICTURE_X + PICTURE_W / 2, CAPTION + 1, caption, italic(size), align="m")
         return
@@ -608,13 +611,86 @@ def _hidden_sun(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings,
             numbered.append((x, y))
             sheet.text(PICTURE_X + x, PICTURE_Y + y - 9, str((minute // 60 - 1) % 12 + 1),
                        bold(18), align="m")
-    x0, y0 = PICTURE_X + x0, PICTURE_Y + y0
+    _sun(sheet, PICTURE_X + x0, PICTURE_Y + y0, 24)
+
+
+def _sun(sheet: Sheet, x: float, y: float, r: float) -> None:
     for i in range(24):
-        a, reach = math.pi * i / 12, 35 if i % 2 else 42
-        sheet.line([(x0 + 29 * math.cos(a), y0 + 29 * math.sin(a)),
-                    (x0 + reach * math.cos(a), y0 + reach * math.sin(a))], 0.9)
-    sheet.dot(x0, y0, 24)
-    sheet.dot(x0, y0, 21.6, PAPER)
+        a, reach = math.pi * i / 12, r * (1.46 if i % 2 else 1.75)
+        sheet.line([(x + 1.21 * r * math.cos(a), y + 1.21 * r * math.sin(a)),
+                    (x + reach * math.cos(a), y + reach * math.sin(a))], 0.9)
+    sheet.dot(x, y, r)
+    sheet.dot(x, y, r - 2.4, PAPER)
+
+
+SOLSTICES = {"June 21": 23.44, "Dec 21": -23.44}
+_ACROSS, _UP = 1.9, 2.9  # pixels to a degree of bearing and of height
+
+
+def _sun_path(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings, page: GreyPage) -> None:
+    """The sun on today's path, to scale, between the paths of the shortest and longest days.
+
+    The viewer looks due south over the house, which is pasted in front afterwards.
+    """
+    midnight = ctx.now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    now = sun_at(ctx.now_utc, store.latitude, store.longitude)
+
+    def place(azimuth: float, elevation: float) -> Point:
+        return (PICTURE_X + PICTURE_W / 2 + (azimuth - 180) * _ACROSS,
+                PICTURE_Y + page.horizon - elevation * _UP)
+
+    def path(declination: float, step: float) -> list[Point]:
+        turns = [i * step for i in range(-int(180 / step), int(180 / step) + 1)]
+        spots = [place_sun(declination, turn, store.latitude) for turn in turns]
+        return [place(*spot) for spot in spots if spot[1] >= 0]
+
+    today = path(now.declination, 1)
+    names: list[tuple[float, str, Font]] = [
+        (end[0], fmt_clock(when, tz=ctx.zone).split(" ")[0], bold(18))
+        for end, rising in ((today[0], True), (today[-1], False))
+        if (when := horizon_crossing(midnight, store.latitude, store.longitude, rising=rising))]
+    for name, declination in SOLSTICES.items():
+        if abs(declination - now.declination) < 2.5:
+            continue  # today's path is as good as this one
+        other = path(declination, 0.25)
+        spot = other[0]
+        for point in other:
+            if math.dist(point, spot) >= 6:
+                spot = point
+                sheet.dot(*point, 1.1)
+        names.append((other[-1][0], name, italic(17)))
+    sheet.line(today, 2.0)
+    sheet.rect(PICTURE_X, PICTURE_Y + page.horizon, PICTURE_X + PICTURE_W,
+               PICTURE_Y + page.horizon + 2)
+    taken: list[tuple[float, float]] = []
+    for x, words, font in names:  # today's times come first, so a date gives way to them
+        half = width(words, font) / 2
+        x = min(max(x, PICTURE_X + 8 + half), PICTURE_X + PICTURE_W - 8 - half)
+        if all(x + half + 6 < a or x - half - 6 > b for a, b in taken):
+            taken.append((x - half, x + half))
+            sheet.text(x, PICTURE_Y + page.horizon + 20, words, font, align="m")
+
+    here, numbered = place(now.azimuth, now.elevation), []
+    for hour in sorted(range(24), key=lambda h: (h != 12, h)):
+        sun = sun_at(midnight + timedelta(hours=hour), store.latitude, store.longitude)
+        x, y = place(sun.azimuth, sun.elevation)
+        if sun.elevation < 1 or math.dist((x, y), here) < 33:
+            continue
+        sheet.dot(x, y, 3.2)
+        # The number stands off the path on its outer side.
+        near = place_sun(sun.declination, sun.hour_angle + 0.5, store.latitude)
+        ahead = place(*near)
+        run = math.dist((x, y), ahead)
+        nx, ny = x + 16 * (ahead[1] - y) / run, y - 14 * (ahead[0] - x) / run + 6
+        box = tuple(int(v) for v in (nx - 10 - PICTURE_X, ny - 15 - PICTURE_Y,
+                                     nx + 10 - PICTURE_X, ny + 2 - PICTURE_Y))
+        if (sun.elevation > 4 and page.cover.crop(box).getbbox() is None
+                and math.dist((nx, ny - 7), here) > 36
+                and all(math.dist((nx, ny), other) >= 21 for other in numbered)):
+            numbered.append((nx, ny))
+            sheet.dot(nx, ny - 6, 10, PAPER)  # clear of another day's path
+            sheet.text(nx, ny, str((hour - 1) % 12 + 1), bold(18), align="m")
+    _sun(sheet, *here, 17)
 
 
 def _hours(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings,

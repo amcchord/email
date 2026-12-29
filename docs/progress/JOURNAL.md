@@ -3,6 +3,23 @@
 Newest entries go first. Keep entries concise and factual. Never include
 secrets, email contents, OAuth tokens, or raw private production data.
 
+## 2026-12-29 — More than the shadow on a sunny day
+
+- Requested: "add some variety for when it is sunny besides just the shadow". Branch
+  `claude/eink-sunny-days`, not pushed and not released.
+- Change: `sunny_days.py` lets the house's shadow take turns with a captioned scene in the sun, a
+  cutaway showing the sun on the house's floors at that hour, and the sun's path today (D-063).
+  `front_page.py` draws the path. The private `sunny/` folder has 58 scenes in up to three
+  lights, 1,611 cutaways and 127 captions, about 14 MB; `build.py --sunny` adds it.
+- Verification: the backend suite passes except the 4 known Day Ahead pixel pins; layout audit
+  clean. On the real folder every word fits, nothing leaves its place, and no scene or cutaway came
+  twice on any of 365 simulated days. A page takes about 12 ms.
+- Production: no changes.
+- Not exercised: a physical panel; whether the real rooms match, since the model has no trees,
+  neighbours or blinds.
+- Next: on approval, install `sunny/` beside `grey/`, then fast-forward and restart `mailapp`. The
+  running code ignores the folder, so the order is safe.
+
 ## 2026-12-29 — The real Maple, and enough of her for a day
 
 - Requested: match the dog to photographs; then "Put her live"; then "many many maples so its

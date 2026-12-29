@@ -1236,3 +1236,22 @@ add a new entry that explicitly supersedes the old one.
   room needs one caption with no conditions or the order shifts as the hours pass. The hiding place
   used to last all day and is now new each time, in an order shuffled daily, with "Last time" in
   place of "Yesterday". `test_no_picture_comes_twice_in_a_day` checks the real folder.
+
+## D-063 — On sunny days the shadow takes turns, and the light on the page is real
+
+- Date: 2026-12-29
+- Status: accepted
+- Decision: On a sunny, quiet day the house's shadow is one of four pages that take turns every 15
+  minutes. The others are a captioned scene in the sun, a cutaway of the house showing the sun on its
+  floors at that hour, and the sun's path today between those of the shortest and longest days.
+  `sunny_days.py` only picks; pictures and words are private, in `sunny/`, as in D-062. The order
+  moves on a page each hour, so no page is tied to a quarter of the hour.
+- Reason: The shadow was the only sunny picture. Scenes lit from the model stay true to the house: a
+  scene is offered only when the sun can reach it, and the cutaway can say how long the sun stays.
+- Alternative: working out the light on the server. It needs the whole model and seconds a page, so
+  the pictures are kept by the sun's place in the sky, as the shadows are.
+- Consequence: Nothing is stored about what was shown. Each turn plays the day through from its start
+  and takes what was shown longest ago, so no picture repeats while there is another. The model has
+  no trees, neighbours or blinds, so a real room can be shadier than its page says.
+- Reversal: delete `sunny/` from the drawings folder; the shadow has the picture to itself again and
+  no release is needed. Code from before this ignores the folder.

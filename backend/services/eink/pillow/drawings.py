@@ -37,7 +37,8 @@ logger = logging.getLogger(__name__)
 VERSION = 1
 MANIFEST = "manifest.json"
 GREY_PAGES = "grey/pages.json"  # what ``grey_days`` shows; optional
-GREY_VERSION = 1
+SUNNY_PAGES = "sunny/pages.json"  # what ``sunny_days`` shows; optional
+GREY_VERSION = 1                # of both
 PICTURE_SIZE = (496, 296)
 
 DECLINATIONS = (-23.4, -22.0, -20.5, -19.0, -17.3, -15.5, -13.5, -11.5, -9.2, -7.0, -4.5,
@@ -85,9 +86,10 @@ class Drawings:
     pictures fit, at about 150 kB each."""
 
     def __init__(self, folder: str, manifest: dict[str, Any],
-                 grey: Optional[dict[str, Any]] = None):
+                 grey: Optional[dict[str, Any]] = None,
+                 sunny: Optional[dict[str, Any]] = None):
         self.folder = folder
-        self.grey = grey
+        self.grey, self.sunny = grey, sunny
         self.latitude = float(manifest["latitude"])
         self.longitude = float(manifest["longitude"])
         self.views = {
@@ -160,7 +162,8 @@ def load(folder: Optional[str]) -> Optional[Drawings]:
         stamp = os.stat(os.path.join(folder, MANIFEST)).st_mtime_ns
     except OSError:
         return None
-    return _load(folder, stamp, _stamp(os.path.join(folder, GREY_PAGES)))
+    return _load(folder, stamp, *(_stamp(os.path.join(folder, book))
+                                  for book in (GREY_PAGES, SUNNY_PAGES)))
 
 
 def _stamp(path: str) -> Optional[int]:
@@ -171,7 +174,8 @@ def _stamp(path: str) -> Optional[int]:
 
 
 @lru_cache(maxsize=2)
-def _load(folder: str, _changed: int, grey: Optional[int]) -> Optional[Drawings]:
+def _load(folder: str, _changed: int, grey: Optional[int],
+          sunny: Optional[int]) -> Optional[Drawings]:
     try:
         with open(os.path.join(folder, MANIFEST), encoding="utf-8") as f:
             manifest = json.load(f)
@@ -179,21 +183,23 @@ def _load(folder: str, _changed: int, grey: Optional[int]) -> Optional[Drawings]
             logger.error("E-ink drawings in %s are version %s and this code reads %s; "
                          "rebuild them", folder, manifest.get("version"), VERSION)
             return None
-        return Drawings(folder, manifest, _grey_pages(folder) if grey is not None else None)
+        return Drawings(folder, manifest, *(
+            _pages(folder, book) if stamp is not None else None
+            for book, stamp in ((GREY_PAGES, grey), (SUNNY_PAGES, sunny))))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         logger.exception("E-ink drawings in %s are unusable; setting the page without them",
                          folder)
         return None
 
 
-def _grey_pages(folder: str) -> Optional[dict[str, Any]]:
-    """The grey-day pages, or None. A fault here costs those pages and nothing else."""
+def _pages(folder: str, name: str) -> Optional[dict[str, Any]]:
+    """The grey-day or sunny pages, or None. A fault here costs those pages and nothing else."""
     try:
-        with open(os.path.join(folder, GREY_PAGES), encoding="utf-8") as f:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
             book = json.load(f)
         if isinstance(book, dict) and book.get("version") == GREY_VERSION:
             return book
-        logger.error("The grey-day pages in %s aren't version %s", folder, GREY_VERSION)
+        logger.error("%s in %s isn't version %s", name, folder, GREY_VERSION)
     except (OSError, ValueError):
-        logger.exception("The grey-day pages in %s are unreadable", folder)
+        logger.exception("%s in %s is unreadable", name, folder)
     return None

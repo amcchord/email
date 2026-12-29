@@ -134,3 +134,64 @@ def add_grey(folder: Path) -> Path:
         _mask(folder / "grey" / f"above-sit-{sky}-cover.png", picture, (0, 200, 495, 295))
     (folder / drawings.GREY_PAGES).write_text(json.dumps(GREY_BOOK))
     return folder
+
+
+def _sunny_book() -> dict:
+    """Invented sunny pages: two rooms the sun visits in turn, and a few scenes."""
+    seasons, suns = [-23.4, 0, 23.4], {}
+    for d in range(len(seasons)):
+        for step in range(-10, 11):
+            suns[f"{d:02d}_{step:+03d}"] = {
+                "light": {"den": 30 if step <= 2 else 1, "attic": 25 if step >= 0 else 0},
+                "spots": [[f"spot-{room}-{step % 3}", room] for room, here in
+                          (("den", step <= 2), ("attic", step >= 0)) if here]}
+    return {
+        "version": drawings.GREY_VERSION, "minutes": 15,
+        "rooms": {"den": ["the den", "in the den"], "attic": ["the attic", "up in the attic"]},
+        "pages": [
+            {"kind": "shadow"},
+            {"kind": "field", "deck": "From the cat, {where}.", "outdoors": [6, 7],
+             "heads": [{"head": ["Bright", "enough."]}, {"head": ["Cat's", "out."], "out": True},
+                       {"head": ["Cat's", "in."], "out": False},
+                       {"head": ["Bright,", "and cold."], "below": 40}],
+             "scenes": [
+                 *({"picture": f"field-{n}", "where": f"in room {n}", "parts": ["am", "noon", "pm"],
+                    "lines": [{"text": f"Line {n}."}, {"text": f"Cold line {n}.", "below": 40}]}
+                   for n in range(9)),
+                 {"picture": "field-dawn", "where": "outside", "out": True, "parts": ["am"],
+                  "lines": [{"text": "Early."}]},
+                 {"picture": "field-pond", "where": "in the pond", "out": True, "months": [7],
+                  "parts": ["am", "noon", "pm"], "lines": [{"text": "Wet."}]}],
+             "quotes": [{"text": "A line for the cat.", "byline": "Nobody"}]},
+            {"kind": "spot", "last": "The last of it.", "seasons": seasons, "pace": 5, "suns": suns,
+             "heads": [{"head": ["Best", "seat."], "deck": "The sun is {there}."},
+                       {"head": ["Warm", "patch."], "deck": "It has found {room}."}],
+             "captions": [["Here until {until}.", "Then {next}."]],
+             "quotes": [{"text": "A line for the sun.", "byline": "Nobody"}]},
+            {"kind": "path", "deck": "A dot an hour.", "horizon": 262, "pictures": ["path-roof"],
+             "heads": [{"head": ["The way", "today."]}],
+             "captions": [["{length} of daylight.", "{change}"], ["Up {height}\u00b0.", "{peak}"],
+                          ["{shade}", "{sunset}"]],
+             "change": ["{minutes} less.", "No change.", "{minutes} more."],
+             "peak": ["Peaks at {noon}.", "Peaked at {noon}."],
+             "shade": ["Short shadow.", "Shadow as tall as you.", "Shadow {times} times you."],
+             "quotes": [{"text": "A line for June.", "byline": "Nobody", "months": [6]}]},
+        ]}
+
+
+SUNNY_BOOK = _sunny_book()
+
+
+def add_sunny(folder: Path) -> Path:
+    """Add the sunny pages to a folder that ``make`` wrote."""
+    picture, sunny = drawings.PICTURE_SIZE, folder / "sunny"
+    for i, name in enumerate([f"field-{n}" for n in range(9)] + ["field-dawn", "field-pond"]):
+        for j, part in enumerate(("am", "noon", "pm")):
+            _mask(sunny / f"{name}-{part}.png", picture, (20 + 40 * i, 60 + 50 * j, 50 + 40 * i, 90 + 50 * j))
+    for i, room in enumerate(("den", "attic")):
+        for n in range(3):
+            _mask(sunny / f"spot-{room}-{n}.png", picture, (40 + 200 * i, 40 + 60 * n, 120 + 200 * i, 80 + 60 * n))
+    _mask(sunny / "path-roof-ink.png", picture, (190, 210, 300, 264))
+    _mask(sunny / "path-roof-cover.png", picture, (188, 208, 302, 266))
+    (folder / drawings.SUNNY_PAGES).write_text(json.dumps(SUNNY_BOOK))
+    return folder

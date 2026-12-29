@@ -174,13 +174,15 @@ Build the folder on the Mac that has the model (about 5 minutes; it needs Blende
 
 ```bash
 .venv/bin/python scripts/eink_drawings/build.py --model <house.blend> \
-  --latitude <home latitude> --longitude=<home longitude> --grey <grey-day folder> --out <folder>
+  --latitude <home latitude> --longitude=<home longitude> --grey <grey-day folder> --sunny <sunny folder> --out <folder>
 ```
 
 The grey-day pages (`grey_days.py`, D-062) come from the private house model, which draws them
 and holds their words. `--grey` adds them; without it the build keeps the ones already in
 `<folder>`. To change only their words, replace `grey/pages.json` on the server; the next render
-reads it. Without `grey/` a grey day shows the plain house, as before.
+reads it. Without `grey/` a grey day shows the plain house, as before. The sunny pages
+(`sunny_days.py`, D-063) work the same way with `--sunny` and `sunny/`; without that folder a
+sunny day shows only the house's shadow.
 
 Install it (Mutating). A running API notices the new folder by itself. To replace one that is in
 use, extract beside it, compare checksums and swap the two with `mv`:
