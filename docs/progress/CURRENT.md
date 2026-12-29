@@ -1,6 +1,6 @@
 # Current Status
 
-Last updated: 2026-11-02
+Last updated: 2026-12-28
 
 ## Active Objective
 
@@ -15,8 +15,11 @@ the pause.
 
 ## Baseline
 
-- Production runtime is `735545846bb4f66f9bbe79d00f675934bb5333f2` as of 2026-11-02
-  13:47 UTC. When two or three appliances run at once, Editorial now gives each a
+- Production runtime is `ee9a2d37c60b4720604e56507be500eb76db7773` as of 2026-12-29
+  00:03 UTC. It corrects wrong e-ink readings: windows, laundry, Day Ahead events, and
+  snow. All three Home panels have fetched it. The laundry card has not been seen after a
+  real wash, nor Day Ahead on a physical panel; both Day Ahead panels need charging.
+- When two or three appliances run at once, Editorial now gives each a
   card with its icon, headline, and a gauge (two split the column, three take a row
   each, past three two rows plus briefs). Rendered and audited clean on production;
   not yet seen with real simultaneous appliances or on a physical panel.

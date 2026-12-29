@@ -3,6 +3,35 @@
 Newest entries go first. Keep entries concise and factual. Never include
 secrets, email contents, OAuth tokens, or raw private production data.
 
+## 2026-12-28 — Wrong readings on the e-ink screens
+
+- Requested: fix the wrong readings found in a review of the screens, then deploy.
+  Branch `claude/eink-reading-fixes`, commits `e39f39d` (laundry) and `ee9a2d3`.
+- Laundry (`e39f39d`): the D-059 work, finished on 2026-11-07 but left uncommitted in
+  `worktrees/eink-editorial-polish`. That worktree still holds the original edits.
+- Readings (`ee9a2d3`): raised Lutron shades no longer count as open windows, and with no
+  window sensor (this house has none) the screens say nothing about windows. Day Ahead
+  skips declined invitations and second copies, reads all-day end dates as exclusive,
+  keeps events that run past midnight, and shows only tomorrow under "Tomorrow". It draws
+  snow and sleet, follows the real sunset, and falls back to the forecast temperature for
+  "Outside now". The layout audit's finished-laundry states had rendered the calm screen;
+  they now show their cards.
+- Verification: 1386 backend passed, 76 skipped, and the 4 known Day Ahead pixel-pin
+  failures, whose pixels match unchanged `main`. All 80 layout audits clean. The event
+  date boundaries passed on a disposable PostgreSQL 17
+  (`test_day_ahead_postgres.py`, opt-in). Old and new code were compared on live data,
+  read-only. No frontend change, so no frontend run.
+- Production: live clean at `7355458`, fast-forwarded to `ee9a2d3` and restarted only
+  `mailapp` at 00:03 UTC on 2026-12-29. No migration, dependency, frontend, or worker
+  change. To roll back, reset the checkout to `7355458` as `mailapp` and restart
+  `mailapp`.
+- Result: `/api/health` 200 after 3 seconds and publicly, all five services active, no
+  errors or 5xx in the first minute. All three Home panels fetched a new image, each 200.
+- Not exercised: the laundry card after the next real wash, and Day Ahead on a physical
+  panel. "DayAhead Workshop" checked in at 2% battery just before the restart;
+  "Treehouse Color" has been silent at 0% since 2026-12-23.
+- Next: charge the Day Ahead panels, and look at the laundry card after the next wash.
+
 ## 2026-11-02 — Editorial cards for several activities at once
 
 - Requested: make Editorial richer when two or three things run at once, then commit
