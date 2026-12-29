@@ -4,7 +4,7 @@ The masthead, the headline column with its quote, and the strip along the bottom
 move. The picture on the left is rebuilt from what the machines are doing:
 
 * nothing on: the house from above, its real shadow falling at the hour, or after dark only
-  the windows of rooms that have a light on;
+  the windows of rooms that have a light on; on a grey day, the pages in ``grey_days``;
 * one room busy: that room slides out of the house along its own sight lines;
 * two or three rooms busy: the rooms side by side, each machine showing its own state.
 
@@ -27,9 +27,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from backend.config import get_settings
 
 from ..sky_position import MoonPosition, SunPosition, horizon_crossing, moon_at, sun_at
-from . import drawings, flavor, fonts, front_states
+from . import drawings, flavor, fonts, front_states, grey_days
 from .editorial import _WI_CODEPOINT, _WI_FALLBACK
 from .front_states import LOST, NEEDS, NEXT, ON, WAITING, Machine
+from .grey_days import GreyPage
 from .helpers import fmt_clock, forecast_day_date, parse_iso
 from .palette import Palette
 from .render_ctx import RenderContext, build_render_context
@@ -209,9 +210,12 @@ def set_page(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings]) -
     sheet = Sheet()
     machines = front_states.arrange(ha, ctx)
     headline, quote = _headline(ha, ctx, machines), _quote(ha, ctx)
+    grey = _grey_day(ha, ctx, store, machines)
+    if grey is not None:
+        headline, quote = grey.headline, grey.quote or quote
     _masthead(sheet, ha, ctx)
     before = sheet.ink.copy()
-    if store is not None and _picture(sheet, ha, ctx, store, machines):
+    if store is not None and _picture(sheet, ha, ctx, store, machines, grey):
         _column(sheet, headline, quote)
     else:
         sheet.paste(Image.new("1", SIZE, 1), 0, 0, PAPER)
@@ -219,6 +223,21 @@ def set_page(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings]) -
         _without_picture(sheet, headline, quote, machines)
     _strip(sheet, ha, ctx, store)
     return sheet
+
+
+def _grey_day(ha: dict, ctx: RenderContext, store: Optional[drawings.Drawings],
+              machines: list[Machine]) -> Optional[GreyPage]:
+    """The page for a grey, quiet day, when it is one."""
+    if (store is None or ha.get("unavailable") or any(m.claims_picture for m in machines)
+            or _after_dark(ctx, store)):
+        return None
+    return grey_days.choose(ha, ctx, store, captioned=not machines)
+
+
+def _after_dark(ctx: RenderContext, store: drawings.Drawings) -> bool:
+    """The sun is down, or too low for the day pictures."""
+    sun = sun_at(ctx.now_utc, store.latitude, store.longitude)
+    return sun.elevation < drawings.LOWEST_SUN
 
 
 def _headline(ha: dict, ctx: RenderContext, machines: list[Machine]) -> tuple[str, str, str]:
@@ -444,14 +463,14 @@ def _crossing(day: datetime, store: drawings.Drawings, *, rising: bool) -> Optio
 
 
 def _picture(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings,
-             machines: list[Machine]) -> bool:
+             machines: list[Machine], grey: Optional[GreyPage] = None) -> bool:
     """Draw the picture and what is under it. False when a drawing it needs can't be read."""
     if ha.get("unavailable"):
         return _silent_house(sheet, ha, ctx, store)
     busy = [m for m in machines if m.claims_picture]
     rooms = [room for room in ROOMS if any(m.room == room for m in busy)]
     if not rooms:
-        return _quiet_house(sheet, ha, ctx, store, machines)
+        return _quiet_house(sheet, ha, ctx, store, machines, grey)
     # A machine that no longer claims the picture still shows in a room that is out anyway.
     shown = {room: _in_order(m for m in machines if m.room == room) for room in rooms}
     if len(rooms) == 1:
@@ -482,18 +501,23 @@ def _in_order(machines) -> list[Machine]:
 
 
 def _quiet_house(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings,
-                 waiting: list[Machine]) -> bool:
+                 waiting: list[Machine], grey: Optional[GreyPage]) -> bool:
     sky = str((ha.get("weather") or {}).get("state") or "").lower()
-    sun = sun_at(ctx.now_utc, store.latitude, store.longitude)
-    dark = sun.elevation < drawings.LOWEST_SUN
-    caption = (_by_night(sheet, ha, ctx, store, sky) if dark
-               else _by_day(sheet, ha, ctx, store, sky, sun))
+    if grey is not None:
+        caption = _by_grey(sheet, ctx, store, grey)
+    elif _after_dark(ctx, store):
+        caption = _by_night(sheet, ha, ctx, store, sky)
+    else:
+        caption = _by_day(sheet, ha, ctx, store, sky,
+                          sun_at(ctx.now_utc, store.latitude, store.longitude))
     if caption is None:
         return False
     if waiting:
         share = PICTURE_W / len(waiting)
         for i, item in enumerate(waiting):
             _row(sheet, item, PICTURE_X + 4 + i * share, CAPTION, share - 12)
+    elif grey is not None:
+        _grey_caption(sheet, grey)
     else:
         sheet.text(PICTURE_X, CAPTION, caption, italic(19))
     return True
@@ -521,6 +545,76 @@ def _by_day(sheet: Sheet, ha: dict, ctx: RenderContext, store: drawings.Drawings
         caption = "Too grey for a shadow." if sky not in _CLEAR_SKY else ""
     _frame(sheet)
     return f"{caption} {setting}".strip()
+
+
+def _by_grey(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings, page: GreyPage) -> str:
+    if page.cover is not None:
+        _hidden_sun(sheet, ctx, store, page)
+        sheet.paste(page.cover, PICTURE_X, PICTURE_Y, PAPER)
+    sheet.paste(page.ink, PICTURE_X, PICTURE_Y)
+    _frame(sheet)
+    return page.caption
+
+
+def _grey_caption(sheet: Sheet, page: GreyPage) -> None:
+    """A clue on the left and its companion on the right, or a cartoon's caption in the middle."""
+    caption, aside = _held(page.caption), _held(page.aside)
+    if page.kind == "cartoon":
+        size = _fit([caption], italic, (22, 21, 20, 19, 18, 17, 16), PICTURE_W)
+        sheet.text(PICTURE_X + PICTURE_W / 2, CAPTION + 1, caption, italic(size), align="m")
+        return
+    size = _fit([caption, aside], italic, (19, 18, 17, 16), PICTURE_W - 16)
+    sheet.text(PICTURE_X, CAPTION, caption, italic(size))
+    sheet.text(PICTURE_X + PICTURE_W, CAPTION, aside, italic(size), align="r")
+
+
+def _hidden_sun(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings,
+                page: GreyPage) -> None:
+    """The sun behind the grey, on today's path with a dot for each hour.
+
+    The viewer looks south. The path fills the picture's width whatever the season; it climbs
+    out of the cloud on the left and goes down behind the roof on the right.
+    """
+    midnight = ctx.now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    spots = {}
+    for minute in range(0, 24 * 60, 12):
+        sun = sun_at(midnight + timedelta(minutes=minute), store.latitude, store.longitude)
+        if sun.elevation > 0:
+            spots[minute] = sun
+    now = sun_at(ctx.now_utc, store.latitude, store.longitude)
+    east = min(s.azimuth for s in spots.values())
+    west = max(s.azimuth for s in spots.values())
+    noon = max(s.elevation for s in spots.values())
+
+    def place(sun: SunPosition) -> Point:
+        x = 34 + (PICTURE_W - 64) * (sun.azimuth - east) / (west - east)
+        t = min(1.0, max(0.0, (x - 60) / 240))
+        base = 190 - 82 * t * t * (3 - 2 * t)
+        return x, base - (base - 47) * min(1.0, sun.elevation / noon)
+
+    x0, y0 = place(now)
+    numbered: list[Point] = []
+    for minute, sun in sorted(spots.items(), key=lambda s: (s[0] % 60 != 0, s[0] != 720, s[0])):
+        x, y = place(sun)
+        if (math.dist((x, y), (x0, y0)) < 47 or math.dist((x, y), page.perch) < 32
+                or minute % 60 == 0 and math.dist((x, y - 15), (x0, y0)) < 54):
+            continue
+        if minute % 60:
+            if all(math.dist((x, y), other) > 7 for other in numbered):
+                sheet.dot(PICTURE_X + x, PICTURE_Y + y, 1.1)
+            continue
+        sheet.dot(PICTURE_X + x, PICTURE_Y + y, 3.2)
+        if all(math.dist((x, y), other) >= 24 for other in numbered):
+            numbered.append((x, y))
+            sheet.text(PICTURE_X + x, PICTURE_Y + y - 9, str((minute // 60 - 1) % 12 + 1),
+                       bold(18), align="m")
+    x0, y0 = PICTURE_X + x0, PICTURE_Y + y0
+    for i in range(24):
+        a, reach = math.pi * i / 12, 35 if i % 2 else 42
+        sheet.line([(x0 + 29 * math.cos(a), y0 + 29 * math.sin(a)),
+                    (x0 + reach * math.cos(a), y0 + reach * math.sin(a))], 0.9)
+    sheet.dot(x0, y0, 24)
+    sheet.dot(x0, y0, 21.6, PAPER)
 
 
 def _hours(sheet: Sheet, ctx: RenderContext, store: drawings.Drawings,

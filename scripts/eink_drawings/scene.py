@@ -26,6 +26,9 @@ from mathutils import Matrix, Vector
 
 FT = 0.3048
 SUPERSAMPLE = 4
+# Depth in metres is rendered as a coarse part of the farthest distance and a fine part that
+# repeats, because Blender's previews keep only about three digits. The camera stands at 150.
+FARTHEST, REPEAT = 400.0, 4.0
 GRADE = -2.05  # the lawn, a little below the first floor
 
 # Detail too fine for one ink at panel size, and parts of the model that are not the house.
@@ -401,10 +404,17 @@ class Passes:
 
         def depth(tree):
             camera = tree.nodes.new("ShaderNodeCameraData")
-            span = tree.nodes.new("ShaderNodeMapRange")
-            span.inputs[1].default_value, span.inputs[2].default_value = 0, 300 * FT
-            tree.links.new(camera.outputs["View Z Depth"], span.inputs[0])
-            return self._emit(tree, span.outputs[0])
+            both = tree.nodes.new("ShaderNodeCombineColor")
+            for channel, by in enumerate((FARTHEST, REPEAT)):
+                part = tree.nodes.new("ShaderNodeMath")
+                part.operation, part.inputs[1].default_value = "DIVIDE", by
+                tree.links.new(camera.outputs["View Z Depth"], part.inputs[0])
+                if channel:
+                    whole, part = part, tree.nodes.new("ShaderNodeMath")
+                    part.operation = "FRACT"
+                    tree.links.new(whole.outputs[0], part.inputs[0])
+                tree.links.new(part.outputs[0], both.inputs[channel])
+            return self._emit(tree, both.outputs[0])
 
         def kind(o) -> float:
             if o == self.lawn:
@@ -421,7 +431,9 @@ class Passes:
         shader = self._material(depth)
         self._wear(lambda o: shader)
         far = self._render()
-        z = np.where(far[..., 3] > 0.5, far[..., 0] * 300, 900)
+        coarse, fine = far[..., 0] * FARTHEST, far[..., 1] * REPEAT
+        z = np.rint((coarse - fine) / REPEAT) * REPEAT + fine
+        z = np.where(far[..., 3] > 0.5, z / FT, 3000)
         self._wear(lambda o: self._flat(kind(o)))
         kinds = self._render()[..., 0]
 

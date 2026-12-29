@@ -1214,3 +1214,20 @@ add a new entry that explicitly supersedes the old one.
   one history request. Code from before this decision fails on a panel still set to
   `front_page`, so panels go back to Editorial before a rollback. Reverse by removing the
   design from the catalog, palette and renderer registries and deleting the folder.
+
+## D-062 — Grey days get pages that take turns, and their words stay out of Git
+
+- Date: 2026-12-29
+- Status: accepted
+- Decision: On a grey, quiet day the front page has no shadow to draw, so three pages take turns
+  every 15 minutes: a cartoon with a caption, a floor of the house with someone hidden in it, and
+  the house above the cloud with the sun where it really is. `grey_days.py` only picks, from the
+  clock, so workers agree and nothing is stored. The pictures and every word are in `grey/` in the
+  private drawings folder. Snow keeps its own picture, and a machine that needs the page still
+  takes it.
+- Reason: This repository is public. The pictures show rooms and the words name the family's pet
+  and say where things are, so neither belongs here. Keeping the words with the pictures also lets
+  a caption be added without a release.
+- Consequence: The words aren't reviewed with the code, so `test_grey_days.py` checks that every one
+  fits when `EINK_TEST_DRAWINGS` names the real folder; run it before installing. A fault in the
+  folder costs only these pages. Reverse by deleting `grey/` from the folder; no release is needed.

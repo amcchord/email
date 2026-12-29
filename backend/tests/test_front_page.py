@@ -413,6 +413,11 @@ def test_the_front_page_is_off_until_a_panel_asks_for_it():
 def test_a_silent_house_says_when_it_was_last_heard(service, spy):
     service.shape = None
     assert len(_bmp("front_page")) == BW_800.bytes_total
+    assert "Last heard from on Monday, December 28." in _words(spy)
+
+
+def test_a_house_heard_from_today_gives_the_time(spy, stand_ins):
+    _set(STATES["unavailable"](), stand_ins)
     assert "Last heard from at 7:52 PM." in _words(spy)
 
 

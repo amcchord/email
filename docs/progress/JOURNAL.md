@@ -3,6 +3,22 @@
 Newest entries go first. Keep entries concise and factual. Never include
 secrets, email contents, OAuth tokens, or raw private production data.
 
+## 2026-12-29 — Pages that take turns on a grey day
+
+- Requested: something better than the plain house on a grey, quiet day; then, of three options,
+  all of them, changing about every 15 minutes. Branch `claude/eink-grey-days`, local only.
+- Change: `grey_days.py` picks a cartoon, a hiding game or the house above the clouds by the
+  clock. Their pictures and words are private and live in the drawings folder (D-062);
+  `build.py --grey` adds them. `scene.py` now measures depth at the camera's real distance, so far
+  edges that were missing are drawn; all 1,395 shadows are redrawn. A test that only passed on
+  December 28 no longer depends on the date.
+- Verification: the backend suite passes except the 4 known Day Ahead pixel pins; layout audit
+  clean. The grey-day tests also ran on the real folder: every picture present, every word fits,
+  and nothing leaves its place over a day in five months.
+- Production: none. Not pushed, not deployed, and the new drawings are not installed.
+- Not exercised: a physical panel.
+- Next: release with the runbook's front page section.
+
 ## 2026-12-28 — The front page, a third Home design
 
 - Requested: build the chosen front page concept into the service. Branch

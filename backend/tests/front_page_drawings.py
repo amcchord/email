@@ -88,3 +88,49 @@ def make(folder: Path) -> Path:
         "views": {"north": view, "east": view}, "days": days, "marks": marks, "picks": picks,
         "gaps": {"laundry": gap, "kitchen": gap}}))
     return folder
+
+
+# Invented pages for a grey day, in the shape of the private ``grey/pages.json``.
+GREY_BOOK = {
+    "version": drawings.GREY_VERSION, "minutes": 15,
+    "pages": [
+        {"kind": "cartoon", "deck": "From the cat, {where}.",
+         "heads": [{"head": ["Grey, with", "lunch."], "from": 11, "until": 13},
+                   {"head": ["Still", "grey."]}, {"head": ["More of", "the same."]}],
+         "scenes": [
+             {"picture": "cartoon-hall", "where": "in the hall", "lines": [
+                 {"text": "It's wet out.", "sky": ["wet"]}, {"text": "I've seen drier.", "sky": ["wet"]},
+                 {"text": "It isn't wet out.", "sky": ["dry", "fog"]}]},
+             {"picture": "cartoon-porch", "where": "on the porch", "lines": [
+                 {"text": "Good morning.", "until": 12}, {"text": "Good afternoon.", "from": 12}]},
+             {"picture": "cartoon-roof", "where": "on the roof", "lines": [
+                 {"text": "Only in fog.", "sky": ["fog"]}]}],
+         "quotes": [{"text": "A line for the cat.", "byline": "Nobody"}]},
+        {"kind": "hiding", "yesterday": "Yesterday: {answer}.",
+         "heads": [{"head": ["Lost:", "one cat."], "deck": "Answers to nothing."},
+                   {"head": ["Have you", "seen it?"], "deck": "It has seen you."}],
+         "places": [{"picture": f"hiding-{n}", "floor": f"Floor {n}.", "hint": f"Hint {n}.",
+                     "answer": f"place {n}"} for n in range(5)],
+         "quotes": [{"text": "A line for the lost.", "byline": "Nobody"}]},
+        {"kind": "above", "deck": "Clear above. {sun}",
+         "heads": [{"head": ["Sunny,", "elsewhere."]}],
+         "pictures": [{"picture": "above-sit", "perch": [305, 90]}],
+         "captions": ["The sun is {height}\u00b0 high."],
+         "quotes": [{"text": "A line for June.", "byline": "Nobody", "months": [6]}]},
+    ],
+}
+
+
+def add_grey(folder: Path) -> Path:
+    """Add the grey-day pages to a folder that ``make`` wrote."""
+    picture = drawings.PICTURE_SIZE
+    names = ["above-sit-cloud-ink", "above-sit-fog-ink"]
+    names += [f"cartoon-{room}-{sky}" for room in ("hall", "porch", "roof") for sky in ("dry", "wet")]
+    for name in names:
+        _mask(folder / "grey" / f"{name}.png", picture, (180, 160, 420, 260))
+    for n in range(5):
+        _mask(folder / "grey" / f"hiding-{n}.png", picture, (40 + 60 * n, 40, 60 + 60 * n, 60))
+    for sky in ("cloud", "fog"):
+        _mask(folder / "grey" / f"above-sit-{sky}-cover.png", picture, (0, 200, 495, 295))
+    (folder / drawings.GREY_PAGES).write_text(json.dumps(GREY_BOOK))
+    return folder
