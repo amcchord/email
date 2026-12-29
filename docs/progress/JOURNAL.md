@@ -17,8 +17,14 @@ secrets, email contents, OAuth tokens, or raw private production data.
 - Production: at 15:26 UTC swapped only `grey/` for the first set matched to the photographs (47
   files, checksums match, no restart). All three Home panels fetched it within a minute, no
   warnings. The set before is `/opt/mail/data/eink-grey-before-likeness`.
-- Not released: this commit and the larger set, which wait for Austin's go-ahead.
-- Next: push, install `grey/`, fast-forward and restart `mailapp`, then watch the panels.
+- Release: Austin said "Release it". Pushed `6a9c0c3`, installed 199 files (checksums match),
+  fast-forwarded from `cf244cd` and restarted `mailapp` only at 15:49:56 UTC; healthy after 2 s. No
+  dependency, migration, worker, frontend, `.env` or panel change.
+- After release: this turn and the next two rendered correctly on the server from live data. All
+  three Home panels checked in and fetched a picture within 21 s, every request 200, no warnings.
+- Not exercised: nobody has reported on a physical panel yet.
+- Rollback: the set before is `/opt/mail/data/eink-grey-before-many`; put it back as `grey/` and
+  fast-forward a revert of `6a9c0c3` together, since the words file and the code go as a pair.
 
 ## 2026-12-29 — Pages that take turns on a grey day
 
