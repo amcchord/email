@@ -19,10 +19,10 @@ the pause.
   00:03 UTC. It corrects wrong e-ink readings: windows, laundry, Day Ahead events, and
   snow. All three Home panels have fetched it. The laundry card has not been seen after a
   real wash, nor Day Ahead on a physical panel; both Day Ahead panels need charging.
-- A third Home design, the front page, is finished on `claude/eink-front-page` and not
-  deployed. It is off until a panel is set to it, and needs its drawings installed by hand
-  (runbook, "E-ink Front Page"; D-061). Next: deploy it, install the drawings, and set one
-  Home panel to it.
+- The front page, a third Home design, is live as `76b1934` on the three Home panels that
+  check in. The offline 7.3-inch colour panel is still on Editorial. Its drawings are
+  installed at `/opt/mail/data/eink-drawings` (runbook, "E-ink Front Page"; D-061). Before
+  rolling back past `76b1934`, set those panels to another design.
 - When two or three appliances run at once, Editorial now gives each a
   card with its icon, headline, and a gauge (two split the column, three take a row
   each, past three two rows plus briefs). Rendered and audited clean on production;

@@ -180,8 +180,11 @@ Build the folder on the Mac that has the model (about 5 minutes; it needs Blende
 Install it (Mutating). A running API notices the new folder by itself:
 
 ```bash
-rsync -a --delete <folder>/ root@email.mcchord.net:/opt/mail/data/eink-drawings/
-ssh root@email.mcchord.net 'chown -R mailapp:mailapp /opt/mail/data/eink-drawings'
+# The server has no rsync, so send an archive.
+COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C <folder> . | ssh root@email.mcchord.net \
+  'install -d -o mailapp -g mailapp -m 750 /opt/mail/data/eink-drawings &&
+   tar -xzf - -C /opt/mail/data/eink-drawings --no-same-owner &&
+   chown -R mailapp:mailapp /opt/mail/data/eink-drawings'
 ```
 
 Turn it on for one panel at a time in Admin, At a Glance: the panel, Design, "Front page

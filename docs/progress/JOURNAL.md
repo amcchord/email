@@ -19,9 +19,15 @@ secrets, email contents, OAuth tokens, or raw private production data.
   drawings and without. 555 frontend tests passed; no frontend change, so no build. The
   layout tests also ran on the real drawings. A render takes about 15 ms, against 20 to 30
   for the other designs. A quiet render makes the same Home Assistant requests as Editorial.
-- Production: none. Not deployed, not pushed, and the drawings are not installed.
-- Not exercised: a physical panel, live Home Assistant data, and Redis.
-- Next: deploy with the runbook's front page section, then set one Home panel to it.
+- Production: Austin said "Make it live". Pushed and fast-forwarded `ee9a2d3` to `76b1934`,
+  installed 1,429 drawings (checksums match), restarted `mailapp` only; healthy after 3 s.
+  Rendered a page on the server from live data (48,062 bytes, as the panel expects, 0.8 s),
+  then set one Home panel to `front_page`, saw it check in twice, and set the other two. One
+  of them had been on Swiss. No migration, worker, frontend or `.env` change.
+- After release: every panel request returned 200. The only warnings were five failed Home
+  Assistant fetches while Home Assistant itself was being restarted.
+- Not exercised: nobody has reported on a physical panel yet.
+- Next: look at a panel on the wall, then the large colour page.
 
 ## 2026-12-28 — Wrong readings on the e-ink screens
 
