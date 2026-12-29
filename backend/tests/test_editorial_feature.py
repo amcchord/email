@@ -533,6 +533,77 @@ def test_shape_passes_history_only_for_the_running_machine():
     assert shaped["dryer"]["cycle"] is None
 
 
+# ── Laundry finish time ───────────────────────────────────────────────
+
+LG_FINISH = iso(30)
+LEARNED_FINISH = iso(41)
+
+
+def _finish_sensor(entity, state, status, updated):
+    """Home Assistant's laundry_forecast sensor as /api/states returns it."""
+    return {"entity_id": entity, "state": state, "last_updated": updated,
+            "attributes": {"status": status, "model_version": "2026-11-07.2"}}
+
+
+def _laundry_states(*forecasts):
+    return [
+        {"entity_id": hc._WASHER_STATUS, "state": "rinsing", "attributes": {}},
+        {"entity_id": hc._WASHER_REMAINING, "state": LG_FINISH, "attributes": {}},
+        {"entity_id": hc._DRYER_STATUS, "state": "running", "attributes": {}},
+        {"entity_id": hc._DRYER_REMAINING, "state": LG_FINISH, "attributes": {}},
+        *forecasts,
+    ]
+
+
+@pytest.mark.parametrize("status", ["running", "paused"])
+def test_laundry_finish_is_home_assistants_learned_forecast(status):
+    shaped = hc.shape_ha_state(_laundry_states(
+        _finish_sensor(hc._WASHER_FINISH, LEARNED_FINISH, status, iso(-1)),
+        _finish_sensor(hc._DRYER_FINISH, LEARNED_FINISH, status, iso(-1)),
+    ), fetched_at=NOW)
+    assert shaped["washer"]["remaining"] == LEARNED_FINISH
+    assert shaped["dryer"]["remaining"] == LEARNED_FINISH
+    view = build_appliance_view(shaped, "washer", ctx=ctx_at())
+    assert (view.finish_label, view.remaining_label) == ("2:53 PM", "41m")
+
+
+@pytest.mark.parametrize("forecast", [
+    None,
+    # Idle, its state is when the last cycle finished.
+    _finish_sensor(hc._WASHER_FINISH, iso(-200), "idle", iso(-200)),
+    # Still reading its history after a Home Assistant restart.
+    _finish_sensor(hc._WASHER_FINISH, iso(41), "starting", iso(-1)),
+    # "no estimate yet".
+    _finish_sensor(hc._WASHER_FINISH, "unknown", "running", iso(-1)),
+    # It refreshes every minute while a cycle runs, so this one has stalled.
+    _finish_sensor(hc._WASHER_FINISH, iso(41), "running", iso(-4)),
+    {"entity_id": hc._WASHER_FINISH, "state": iso(41)},
+], ids=["missing", "idle", "starting", "no estimate", "stalled", "malformed"])
+def test_laundry_finish_falls_back_to_lgs_estimate(forecast):
+    shaped = hc.shape_ha_state(_laundry_states(*filter(None, [forecast])), fetched_at=NOW)
+    assert shaped["washer"]["remaining"] == LG_FINISH
+
+
+@pytest.mark.parametrize("lg_idle", ["unknown", "unavailable", None])
+def test_idle_dryer_leaves_the_move_it_to_the_dryer_card_up(lg_idle):
+    """LG's remaining-time sensor reads "unknown" while the dryer sits idle, which once
+    looked like a programmed cycle and hid the card after every wash."""
+    states = [
+        {"entity_id": hc._WASHER_STATUS, "state": "power_off", "attributes": {}},
+        {"entity_id": hc._WASHER_REMAINING, "state": lg_idle, "attributes": {}},
+        {"entity_id": hc._WASHER_NOTIF, "state": iso(-10),
+         "attributes": {"event_type": "washing_is_complete"}},
+        {"entity_id": hc._DRYER_STATUS, "state": "power_off", "attributes": {}},
+        {"entity_id": hc._DRYER_REMAINING, "state": lg_idle, "attributes": {}},
+        {"entity_id": hc._DRYER_POWER, "state": "off", "attributes": {}},
+        _finish_sensor(hc._WASHER_FINISH, iso(-10), "idle", iso(-10)),
+        _finish_sensor(hc._DRYER_FINISH, iso(-900), "idle", iso(-900)),
+    ]
+    shaped = hc.shape_ha_state(states, fetched_at=NOW)
+    assert shaped["dryer"]["remaining"] is None
+    assert [a.spec.kind for a in pick_active(shaped, ctx_at())] == ["washer-done"]
+
+
 def test_sauna_forecast_carries_the_curve_and_history_for_the_chart():
     states = [
         {"entity_id": hc._SAUNA_ID, "state": "heat",

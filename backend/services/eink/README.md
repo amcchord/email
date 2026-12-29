@@ -227,6 +227,16 @@ measured line is the room sensor's history since the sensor's `session_start`.
 Assistant's model; regenerate them with `scripts/sauna_forecast_samples.py` only
 if the contract changes.
 
+Laundry finish times come from Home Assistant's `sensor.washer_finish_time` and
+`sensor.dryer_finish_time` (`custom_components/laundry_forecast` in the
+HomeAssistant project). They learn from this home's finished cycles and lean a few
+minutes late on purpose; LG's own estimate runs about 10 minutes short on Normal
+washes. `ha_client._laundry_finish` uses the forecast while it reports a `running`
+or `paused` cycle and has updated within 3 minutes, and LG's `*_remaining_time`
+otherwise, so every design reads the better time as the machine's `remaining`
+(D-059). LG's value counts only when it is a timestamp; its idle "unknown" would
+otherwise look like a programmed dryer cycle and hide the washer-done card.
+
 `coffee.cupsToday` comes only from `sensor.kitchen_coffee_cups_today`, the Home
 Assistant daily utility meter. HA owns its local-midnight reset; the lifetime
 counter is never substituted. Missing, nonfinite, negative, or fractional

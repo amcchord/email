@@ -1170,3 +1170,24 @@ add a new entry that explicitly supersedes the old one.
   screens agree with the panel. The forecast now depends on that integration: if it
   stops updating, the card loses its forecast rather than showing an old one. Reverse
   by restoring the port from `2ebb461`, which would bring back the two-copy problem.
+
+## D-059 — Laundry finish times come from Home Assistant's learned forecast
+
+- Date: 2026-11-07
+- Status: accepted
+- Decision: While a washer or dryer cycle runs, the screens show Home Assistant's
+  `sensor.washer_finish_time` / `sensor.dryer_finish_time` (the HomeAssistant project's
+  `custom_components/laundry_forecast`) as the finish time. They fall back to LG's own
+  `*_remaining_time` when that sensor is missing, not `running` or `paused`, has no
+  timestamp, or last updated over 3 minutes ago. The choice is made once, in
+  `ha_client`, so every design reads it as the machine's `remaining`.
+- Reason: LG's estimate runs about 10 minutes short on Normal washes and slips through
+  rinse and spin, and sensor dries finish about 15 minutes before it. The forecast
+  learns from this home's finished cycles and leans a few minutes late on purpose, since
+  arriving to a machine still running is worse than arriving just after it stopped. As
+  with D-058, Home Assistant has the history and the tests, so the screens keep no model.
+- Consequence: Model changes reach the screens with no Email change. If the forecast
+  stalls, the screens quietly return to LG's estimate rather than show a time that has
+  passed. LG's value counts only when it is a timestamp: it reads "unknown" while the
+  machine is idle, which had looked like a programmed dryer cycle and hid the washer's
+  "move it to the dryer" card. Reverse by reading `*_remaining_time` alone again.

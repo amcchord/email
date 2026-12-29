@@ -299,6 +299,13 @@ _DRYER_REMAINING = "sensor.dryer_remaining_time"
 _DRYER_NOTIF = "event.dryer_notification"
 _DRYER_POWER = "switch.dryer_power"
 
+# Home Assistant's laundry_forecast: finish times learned from this home's own cycles.
+_WASHER_FINISH = "sensor.washer_finish_time"
+_DRYER_FINISH = "sensor.dryer_finish_time"
+_FINISH_ACTIVE = {"running", "paused"}
+# It refreshes every minute while a cycle runs; a reading older than this has stalled.
+_FINISH_STALE_SECONDS = 180
+
 _DW_STATE = "sensor.dishwasher_operation_state"
 _DW_PROG = "select.dishwasher_selected_program"
 _DW_PROGRESS = "sensor.dishwasher_program_progress"
@@ -775,7 +782,7 @@ def shape_ha_state(
     washer = {
         "status": state_str(_WASHER_STATUS),
         "operation": state_str(_WASHER_OP),
-        "remaining": state_str(_WASHER_REMAINING),
+        "remaining": _laundry_finish(get(_WASHER_FINISH), state_str(_WASHER_REMAINING), fetched_at),
         "lastNotification": last_notif,
         "powerOn": state_str(_WASHER_POWER) == "on",
         "cycles": state_num(_WASHER_CYCLES),
@@ -797,7 +804,7 @@ def shape_ha_state(
     dryer = {
         "status": state_str(_DRYER_STATUS),
         "operation": state_str(_DRYER_OP),
-        "remaining": state_str(_DRYER_REMAINING),
+        "remaining": _laundry_finish(get(_DRYER_FINISH), state_str(_DRYER_REMAINING), fetched_at),
         "lastNotification": dryer_last_notif,
         "powerOn": state_str(_DRYER_POWER) == "on",
         "cycle": _cycle_segments(
@@ -1184,6 +1191,31 @@ async def fetch_ha_cycle_history(
     except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as e:
         logger.warning("HA cycle history unavailable: %s", e)
         return None
+
+
+def _laundry_finish(forecast: Optional[dict], lg_finish: Optional[str],
+                    fetched_at: datetime) -> Optional[str]:
+    """When the running cycle will finish: Home Assistant's forecast, else LG's estimate.
+
+    The forecast matches the cycle to this home's finished cycles of the same program and
+    leans a little late on purpose; LG's own estimate runs about 10 minutes short on Normal
+    washes and long on sensor dries. It counts only while it reports a running or paused
+    cycle with a finish time, and has updated within the last few minutes.
+
+    LG's sensor reads "unknown" while its machine is idle, so only a timestamp counts:
+    any value here tells the screens a cycle is programmed, and on the dryer that hides
+    the washer's "move it to the dryer" card.
+    """
+    if _epoch(lg_finish) is None:
+        lg_finish = None
+    if not forecast:
+        return lg_finish
+    status = (forecast.get("attributes") or {}).get("status")
+    updated = _epoch(forecast.get("last_updated"))
+    if (status not in _FINISH_ACTIVE or _epoch(forecast.get("state")) is None
+            or updated is None or fetched_at.timestamp() - updated > _FINISH_STALE_SECONDS):
+        return lg_finish
+    return forecast["state"]
 
 
 def _cycle_segments(
